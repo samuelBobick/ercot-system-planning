@@ -1,12 +1,4 @@
-# ERCOT System Planning with MGA
-
-What could Texas's 2050 power grid look like if we're willing to pay a little more than the cheapest option?
-
-This project finds the least-cost ERCOT grid for 2050, then uses **Modeling to Generate Alternatives (MGA)** to explore every other grid that costs at most a few percent more. It answers questions like:
-
-- Which technologies are **must-builds**, and which are optional?
-- How much **new transmission** is needed, and which lines?
-- How much cleaner can the grid get for 5% more money?
+# ERCOT System Planning
 
 ## Data
 
