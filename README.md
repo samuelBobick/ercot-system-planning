@@ -10,12 +10,18 @@ This project finds the least-cost ERCOT grid for 2050, then uses **Modeling to G
 
 ## Data
 
-The model doesn't add any inputs of its own. Everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**:
+Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. The one exception is listed under [Our corrections](#our-corrections).
 
 - **Grid:** ERCOT's power plants and transmission lines, grouped into 8 zones.
 - **Demand:** NREL's Electrification Futures Study (2050, reference case).
 - **Wind and solar:** GODEEEP weather data for 2050.
 - **Costs:** NREL's Annual Technology Baseline (2050, moderate case).
+
+## Our corrections
+
+`corrections.py` holds the only change this repo makes to PyPSA-USA's network:
+
+- **Panhandle corridors.** ERCOT's Panhandle substations sit in ReEDS zone p48, which ReEDS treats as SPP. ReEDS therefore has no p48 to ERCOT transfer limit, and PyPSA-USA leaves the zone as an island with about 4 GW of wind. We add links from p48 to p60 (1.5 GW) and p63 (3.4 GW). Their capacity is PyPSA-USA's own physical line ratings times its `s_max_pu` (0.7). Their length and build cost come from the ReEDS cost file PyPSA-USA already uses.
 
 ## Setup
 
@@ -57,6 +63,7 @@ cd pypsa-usa/workflow
 |---|---|
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
+| `corrections.py` | Our one correction to PyPSA-USA's network (Panhandle corridors) |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |

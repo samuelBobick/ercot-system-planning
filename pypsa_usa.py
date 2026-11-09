@@ -2,7 +2,9 @@
 
 Nothing in this file is a modeling choice. The network, its data and its constraints
 all come from PyPSA-USA; this file only runs PyPSA-USA's workflow and calls its code.
+Our own corrections to the network live in corrections.py and are applied on load.
 """
+import corrections
 import json
 import os
 import subprocess
@@ -77,12 +79,12 @@ class PyPSAUSA:
         self._solve = solve_network
 
     def raw_network(self):
-        """The network file as PyPSA-USA built it (no solve-step preparation)."""
-        return pypsa.Network(self.path)
+        """The network file as PyPSA-USA built it (no solve-step preparation), plus corrections.py."""
+        return corrections.apply(pypsa.Network(self.path), self.workflow, self.path)
 
     def load_network(self):
-        """PyPSA-USA network, prepared exactly as PyPSA-USA's solve step prepares it."""
-        n = pypsa.Network(self.path)
+        """PyPSA-USA network plus corrections.py, prepared exactly as PyPSA-USA's solve step prepares it."""
+        n = self.raw_network()
         np.random.seed(self.config["solving"]["options"].get("seed", 123))
         n = self._solve.prepare_network(n, self.config["solving"]["options"])
         n.config, n.opts = self.config, self.opts
