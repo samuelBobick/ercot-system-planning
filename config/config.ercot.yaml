@@ -1,0 +1,16 @@
+# PyPSA-USA settings for this study.
+#
+# PyPSA-USA loads its own defaults first (pypsa-usa/workflow/repo_data/config/config.default.yaml),
+# so this file lists only what we change. The headline settings (region, zones, demand, costs, ...)
+# are edited in analysis.ipynb, which writes them to notebook_settings.yaml on top of this file.
+
+run:
+  name: ercot              # outputs go to pypsa-usa/workflow/resources/ercot/
+
+scenario:
+  simpl: [75]              # areas for wind/solar/demand detail before merging into zones (default: 75)
+
+solving:
+  solver:
+    name: highs            # PyPSA-USA default is gurobi; our Gurobi license expired
+    options: highs-default
