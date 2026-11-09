@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 from linopy import LinearExpression
 
+import corrections
+
 # Technology groups for summaries and charts (fixed order). Labels only; the model keeps PyPSA-USA carriers.
 GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT", "4hr_battery_storage": "battery",
          "8hr_battery_storage": "battery", "battery": "battery", "solar": "solar", "nuclear": "nuclear",
@@ -96,7 +98,8 @@ class Study:
         self.results_dir = Path(results_dir)
         self.results_dir.mkdir(parents=True, exist_ok=True)
         self.net = usa.raw_network()                    # unsolved network, for maps and candidate lists
-        self._stamp = f"{usa.network_file}-{usa.path.stat().st_mtime_ns}"   # cache resets if the network is rebuilt
+        # cache resets if the network is rebuilt or corrections.py changes
+        self._stamp = f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}"
         self._base, self._mem = {}, {}
 
     def base(self, expansion=True):
