@@ -1,0 +1,145 @@
+"""Least-cost and MGA solves on PyPSA-USA's network, result summaries, and the result cache.
+
+Usage:
+    study = Study(PyPSAUSA(workflow, build_network(workflow, settings, ll, opts)), solver, results_dir)
+    lc = study.run()                        # least cost
+    study.run("tx", "max", 0.05)            # MGA: max new transmission within 5% of least cost
+"""
+import hashlib
+import pickle
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from linopy import LinearExpression
+
+# Technology groups for summaries and charts (fixed order). Labels only; the model keeps PyPSA-USA carriers.
+GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT", "4hr_battery_storage": "battery",
+         "8hr_battery_storage": "battery", "battery": "battery", "solar": "solar", "nuclear": "nuclear",
+         "EGS": "geothermal", "geothermal": "geothermal", "OCGT": "OCGT", "coal": "coal"}
+GROUPS = ["wind", "CCGT", "battery", "solar", "nuclear", "geothermal", "OCGT", "coal", "other"]
+
+
+def group(carrier):
+    return GROUP.get(carrier, "other")
+
+
+def new_candidates(n):
+    """Extendable assets with no existing capacity: PyPSA-USA's new-build candidates."""
+    g, s = n.generators, n.storage_units
+    return g.index[g.p_nom_extendable & (g.p_nom == 0)], s.index[s.p_nom_extendable & (s.p_nom == 0)]
+
+
+def corridors(n):
+    """Transmission corridors (each is a PyPSA-USA _fwd/_rev link pair)."""
+    fwd = n.links.index[n.links.index.str.endswith("_fwd")]
+    return pd.Index(fwd.str.removesuffix("_fwd"), name="corridor")
+
+
+def co2_intensity(n):
+    """t CO2 per MWh_e, per generator (carrier emissions per MWh fuel / efficiency)."""
+    return n.generators.carrier.map(n.carriers.co2_emissions).fillna(0) / n.generators.efficiency
+
+
+def summarize(n):
+    """Cost, capacity, transmission and CO2 of a solved network."""
+    g, s, l = n.generators, n.storage_units, n.links
+
+    def by_group(df, col):
+        return (df[col].groupby(df.carrier.map(group)).sum() / 1e3).reindex(GROUPS, fill_value=0)
+
+    gs = pd.concat([g[["carrier", "p_nom", "p_nom_opt"]], s[["carrier", "p_nom", "p_nom_opt"]]])
+    gs["new"] = (gs.p_nom_opt - gs.p_nom).clip(lower=0)
+    gs["kept"] = gs[["p_nom_opt", "p_nom"]].min(axis=1)
+    k = corridors(n)
+    fwd = l.loc[k + "_fwd"]
+    tx = pd.Series(((fwd.p_nom_opt - fwd.p_nom).clip(lower=0) / 1e3).values, index=k)
+    w = n.snapshot_weightings.generators
+    cost = n.statistics.capex().sum() + n.statistics.opex().sum()
+    return dict(
+        cost=float(np.sum(cost)) / 1e9,                                   # $bn/yr
+        new=by_group(gs, "new"),                                          # GW new, by group
+        kept=by_group(gs, "kept"),                                        # GW existing kept
+        existing=by_group(gs, "p_nom"),                                   # GW existing today
+        new_by_carrier=gs.groupby("carrier").new.sum() / 1e3,             # GW new, by PyPSA-USA carrier
+        tx=tx,                                                            # GW new per corridor
+        tx_twkm=float((tx * fwd.length.values).sum() / 1e3),              # TW-km new
+        co2=float((n.generators_t.p.mul(w, axis=0) * co2_intensity(n)).sum().sum() / 1e6),  # Mt/yr
+    )
+
+
+def weights_for(n, target):
+    """MGA objective weights. target: 'tech:<carrier>' or 'tech:battery' (new capacity),
+    'tx' (total new MW-km), 'corridor:<name>' (new MW on one corridor), or 'co2'."""
+    kind, _, name = target.partition(":")
+    new_g, new_s = new_candidates(n)
+    if kind == "tech" and name == "battery":
+        return {"StorageUnit": {"p_nom": {i: 1 for i in new_s}}}
+    if kind == "tech":
+        return {"Generator": {"p_nom": {i: 1 for i in new_g if n.generators.at[i, "carrier"] == name}}}
+    if kind == "tx":        # fwd links only: PyPSA-USA's constraint makes rev expand by the same amount
+        return {"Link": {"p_nom": {f"{k}_fwd": n.links.at[f"{k}_fwd", "length"] for k in corridors(n)}}}
+    if kind == "corridor":
+        return {"Link": {"p_nom": {f"{name}_fwd": 1}}}
+    if kind == "co2":
+        w = n.snapshot_weightings.generators
+        return {"Generator": {"p": pd.DataFrame(np.outer(w, co2_intensity(n)), index=n.snapshots,
+                                                columns=n.generators.index)}}
+    raise ValueError(target)
+
+
+class Study:
+    """Least-cost and MGA runs on one PyPSA-USA network, cached in memory and in `results_dir`."""
+
+    def __init__(self, usa, solver, results_dir):
+        self.usa, self.solver = usa, solver
+        self.results_dir = Path(results_dir)
+        self.results_dir.mkdir(parents=True, exist_ok=True)
+        self.net = usa.raw_network()                    # unsolved network, for maps and candidate lists
+        self._stamp = f"{usa.network_file}-{usa.path.stat().st_mtime_ns}"   # cache resets if the network is rebuilt
+        self._base, self._mem = {}, {}
+
+    def base(self, expansion=True):
+        """Solved least-cost network (with or without transmission expansion)."""
+        if expansion not in self._base:
+            n = self.usa.load_network()
+            if not expansion:
+                n.links["p_nom_extendable"] = False      # freeze today's transfer limits
+            status, cond = n.optimize(multi_investment_periods=True, extra_functionality=self.usa.constraints,
+                                      **self.solver)
+            assert status == "ok", (status, cond)
+            n.model.solver_model = None                  # allows copying the solved network
+            # total system cost = objective + costs outside the model (non-extendable assets); kept for the MGA budget
+            n.total_cost = float(np.sum(n.statistics.capex().sum() + n.statistics.opex().sum()))
+            n.fixed_cost = n.total_cost - n.objective
+            self._base[expansion] = n
+        return self._base[expansion]
+
+    def mga(self, n, weights, sense, slack, total_cost, fixed_cost):
+        """PyPSA's optimize_mga steps, plus PyPSA-USA's constraints, with each cost counted once in the budget."""
+        m = n.optimize.create_model(multi_investment_periods=True)
+        self.usa.constraints(n, n.snapshots)
+        obj = m.objective if isinstance(m.objective, LinearExpression) else m.objective.expression
+        m.add_constraints(obj + fixed_cost <= (1 + slack) * total_cost, name="budget")
+        m.objective = n.optimize.build_linexpr_from_weights(weights, model=m) * (1 if sense == "min" else -1)
+        status, cond = n.optimize.solve_model(**self.solver)
+        assert status == "ok", (status, cond)
+        return n
+
+    def run(self, target=None, sense="min", slack=None, expansion=True):
+        """Least cost if target is None; otherwise MGA on `target` within `slack` of least cost. Cached."""
+        key = (self._stamp, target, sense, slack, expansion)
+        if key in self._mem:
+            return self._mem[key]
+        f = self.results_dir / (hashlib.md5(repr(key).encode()).hexdigest() + ".pkl")
+        if f.exists():
+            self._mem[key] = pickle.loads(f.read_bytes())
+            return self._mem[key]
+        n = b = self.base(expansion)
+        if target is not None:
+            # copy(snapshots=...) avoids a PyPSA 1.3 copy bug that drops the time index of empty tables
+            n = self.mga(b.copy(snapshots=b.snapshots), weights_for(b, target), sense, slack,
+                         b.total_cost, b.fixed_cost)
+        self._mem[key] = summarize(n)
+        f.write_bytes(pickle.dumps(self._mem[key]))
+        return self._mem[key]
