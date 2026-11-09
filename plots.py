@@ -91,3 +91,69 @@ def stacked_builds(cases, title, height):
     ax.legend(frameon=False, bbox_to_anchor=(1, 1))
     ax.spines[["top", "right"]].set_visible(False)
     return cases
+
+
+# ---------------------------------------------------------------- notebook figures
+def existing_transfer_gw(net):
+    """Today's transfer limit per corridor (GW, larger of the two directions)."""
+    l = net.links
+    return {k: max(l.at[f"{k}_fwd", "p_nom"], l.at[f"{k}_rev", "p_nom"]) / 1e3 for k in corridors(net)}
+
+
+def grid_pair(net, left, right):
+    """Two Texas maps side by side. `left`/`right`: (gw per corridor, color, title)."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+    for ax, (gw, color, title) in zip(axes, [left, right]):
+        draw_grid(ax, net, gw, color, title)
+    fig.tight_layout()
+    return fig
+
+
+def capacity_bars(r, title="Least-cost 2050: existing kept (light) + new (solid); dashed = today"):
+    """Per technology group: today's capacity (dashed outline), existing kept (light), new (solid)."""
+    fig, ax = plt.subplots(figsize=(7, 3.8))
+    for i, t in enumerate(GROUPS):
+        ax.barh(i, r["existing"][t], color="none", edgecolor="#a3a29b", lw=1, ls="--")
+        ax.barh(i, r["kept"][t], color=COLORS[t], alpha=0.35, edgecolor="white", lw=2)
+        ax.barh(i, r["new"][t], left=r["kept"][t], color=COLORS[t], edgecolor="white", lw=2)
+    ax.set_yticks(range(len(GROUPS)), GROUPS)
+    ax.invert_yaxis()
+    ax.set_xlabel("Capacity (GW)")
+    ax.set_title(title)
+    style(ax)
+    return fig
+
+
+def tech_ranges(rng, tx_rng, point, tx_point, techs, tech_colors, slack):
+    """MGA min–max new capacity per technology, plus total new transmission below."""
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7, 6), gridspec_kw={"height_ratios": [len(techs), 1.4]})
+    range_bars(ax, rng["min"], rng["max"], point, techs, tech_colors)
+    ax.set_xlabel("New capacity (GW)")
+    ax.set_title(f"Near-optimal ranges at {slack:.0%} cost slack (● = least cost)")
+    range_bars(ax2, [tx_rng[0]], [tx_rng[1]], [tx_point], ["transmission"], ["#52514e"])
+    ax2.set_xlabel("New transmission (TW-km)")
+    fig.tight_layout()
+    return fig
+
+
+def slack_sweep(slacks_pct, lo, hi):
+    """Feasible band of new transmission (TW-km) as cost slack grows."""
+    fig, ax = plt.subplots(figsize=(6, 3.5))
+    ax.fill_between(slacks_pct, lo, hi, color="#2a78d6", alpha=0.3, lw=0)
+    ax.plot(slacks_pct, lo, color="#2a78d6", lw=2)
+    ax.plot(slacks_pct, hi, color="#2a78d6", lw=2)
+    ax.set_xlabel("Cost slack (% above least cost)")
+    ax.set_ylabel("New transmission (TW-km)")
+    ax.set_title("Feasible range of new transmission vs. cost slack")
+    style(ax, "both")
+    return fig
+
+
+def corridor_ranges(corr_rng, slack):
+    """MGA min–max new capacity per corridor (DataFrame with min, max, least cost; index = corridor)."""
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    range_bars(ax, corr_rng["min"], corr_rng["max"], corr_rng["least cost"],
+               [corridor_label(k) for k in corr_rng.index], ["#2a78d6"] * len(corr_rng), lw=9, ms=7)
+    ax.set_xlabel("New capacity (GW)")
+    ax.set_title(f"Near-optimal expansion by corridor at {slack:.0%} slack (● = least cost)")
+    return fig
