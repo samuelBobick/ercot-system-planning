@@ -16,8 +16,8 @@ from linopy import LinearExpression
 import corrections
 
 # Technology groups for summaries and charts (fixed order). Labels only; the model keeps PyPSA-USA carriers.
-GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT", "4hr_battery_storage": "battery",
-         "8hr_battery_storage": "battery", "battery": "battery", "solar": "solar", "nuclear": "nuclear",
+GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT",
+         **{f"{h}hr_battery_storage": "battery" for h in (2, 4, 6, 8, 10)}, "battery": "battery", "solar": "solar", "nuclear": "nuclear",
          "EGS": "geothermal", "geothermal": "geothermal", "OCGT": "OCGT", "coal": "coal"}
 GROUPS = ["wind", "CCGT", "battery", "solar", "nuclear", "geothermal", "OCGT", "coal", "other"]
 
@@ -98,8 +98,9 @@ class Study:
         self.results_dir = Path(results_dir)
         self.results_dir.mkdir(parents=True, exist_ok=True)
         self.net = usa.raw_network()                    # unsolved network, for maps and candidate lists
-        # cache resets if the network is rebuilt or corrections.py changes
-        self._stamp = f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}"
+        # cache resets if the network is rebuilt, corrections.py changes, or the summary groups change
+        groups = hashlib.md5(repr((sorted(GROUP.items()), GROUPS)).encode()).hexdigest()[:8]
+        self._stamp = f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}-{groups}"
         self._base, self._mem = {}, {}
 
     def base(self, expansion=True):
@@ -118,13 +119,14 @@ class Study:
             self._base[expansion] = n
         return self._base[expansion]
 
-    def mga(self, n, weights, sense, slack, total_cost, fixed_cost):
-        """PyPSA's optimize_mga steps, plus PyPSA-USA's constraints, with each cost counted once in the budget."""
+    def mga(self, n, terms, slack, total_cost, fixed_cost):
+        """PyPSA's optimize_mga steps, plus PyPSA-USA's constraints, with each cost counted once in the budget.
+        terms: [(coefficient, weights), ...]; the objective sum(coefficient * weights) is minimized."""
         m = n.optimize.create_model(multi_investment_periods=True)
         self.usa.constraints(n, n.snapshots)
         obj = m.objective if isinstance(m.objective, LinearExpression) else m.objective.expression
         m.add_constraints(obj + fixed_cost <= (1 + slack) * total_cost, name="budget")
-        m.objective = n.optimize.build_linexpr_from_weights(weights, model=m) * (1 if sense == "min" else -1)
+        m.objective = sum(c * n.optimize.build_linexpr_from_weights(w, model=m) for c, w in terms)
         status, cond = n.optimize.solve_model(**self.solver)
         assert status == "ok", (status, cond)
         return n
@@ -141,8 +143,35 @@ class Study:
         n = b = self.base(expansion)
         if target is not None:
             # copy(snapshots=...) avoids a PyPSA 1.3 copy bug that drops the time index of empty tables
-            n = self.mga(b.copy(snapshots=b.snapshots), weights_for(b, target), sense, slack,
-                         b.total_cost, b.fixed_cost)
+            n = self.mga(b.copy(snapshots=b.snapshots), [(1 if sense == "min" else -1, weights_for(b, target))],
+                         slack, b.total_cost, b.fixed_cost)
+        self._mem[key] = summarize(n)
+        f.write_bytes(pickle.dumps(self._mem[key]))
+        return self._mem[key]
+
+    def run_direction(self, targets, direction, scale, slack):
+        """MGA in a direction of a near-optimal space (as PyPSA's optimize_mga_in_direction, with this budget).
+
+        targets:   {axis: target}, targets as in weights_for ('tech:EGS', 'tech:battery', 'tx', ...)
+        direction: {axis: component of a unit vector}; the run maximizes sum(direction * axis / scale)
+        scale:     {axis: value in summary units (GW, or TW-km for 'tx')} that each axis is divided by
+        """
+        key = (self._stamp, "direction", tuple(targets.items()),
+               tuple(round(float(direction[a]), 6) for a in targets),
+               tuple(round(float(scale[a]), 6) for a in targets), slack)
+        if key in self._mem:
+            return self._mem[key]
+        f = self.results_dir / (hashlib.md5(repr(key).encode()).hexdigest() + ".pkl")
+        if f.exists():
+            self._mem[key] = pickle.loads(f.read_bytes())
+            return self._mem[key]
+        b = self.base()
+        # model units per summary unit: MW per GW, MW-km per TW-km
+        unit = {a: 1e6 if t == "tx" else 1e3 for a, t in targets.items()}
+        # an axis whose maximum is ~0 cannot move within the budget; any positive scale gives the same result
+        s = {a: scale[a] if scale[a] > 1e-6 else 1.0 for a in targets}
+        terms = [(-float(direction[a]) / (s[a] * unit[a]), weights_for(b, t)) for a, t in targets.items()]
+        n = self.mga(b.copy(snapshots=b.snapshots), terms, slack, b.total_cost, b.fixed_cost)
         self._mem[key] = summarize(n)
         f.write_bytes(pickle.dumps(self._mem[key]))
         return self._mem[key]
