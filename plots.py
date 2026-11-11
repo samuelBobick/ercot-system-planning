@@ -124,27 +124,36 @@ def capacity_bars(r, title="Least-cost 2050: existing kept (light) + new (solid)
     return fig
 
 
-def tech_ranges(rng, tx_rng, point, tx_point, techs, tech_colors, slack):
-    """MGA min–max new capacity per technology, plus total new transmission below."""
-    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7, 6), gridspec_kw={"height_ratios": [len(techs), 1.4]})
+def tech_ranges(rng, tx_rng, point, tx_point, techs, tech_colors, slack, zoom=()):
+    """MGA min–max new capacity per technology, plus total new transmission below.
+    `zoom`: technologies that also get their own panel, each on its own x-axis."""
+    n = max(len(zoom), 1)
+    fig = plt.figure(figsize=(7, 6 + 1.6 * bool(zoom)))
+    gs = fig.add_gridspec(3, n, height_ratios=[len(techs), 1.4 if zoom else 0.001, 1.4])
+    ax, ax2 = fig.add_subplot(gs[0, :]), fig.add_subplot(gs[2, :])
     range_bars(ax, rng["min"], rng["max"], point, techs, tech_colors)
     ax.set_xlabel("New capacity (GW)")
-    ax.set_title(f"Near-optimal ranges at {slack:.0%} cost slack (● = least cost)")
+    ax.set_title(f"Near-optimal ranges at {100 * slack:.2g}% cost slack (● = least cost)")
+    for j, t in enumerate(zoom):
+        i = list(techs).index(t)
+        az = fig.add_subplot(gs[1, j])
+        range_bars(az, [rng["min"].iloc[i]], [rng["max"].iloc[i]], [point[i]], [t], [tech_colors[i]])
+        az.set_xlabel("New capacity (GW)")
     range_bars(ax2, [tx_rng[0]], [tx_rng[1]], [tx_point], ["transmission"], ["#52514e"])
     ax2.set_xlabel("New transmission (TW-km)")
     fig.tight_layout()
     return fig
 
 
-def slack_sweep(slacks_pct, lo, hi):
-    """Feasible band of new transmission (TW-km) as cost slack grows."""
+def slack_sweep(slacks_pct, lo, hi, quantity="New transmission (TW-km)", color="#2a78d6"):
+    """Feasible band of a quantity (default: new transmission, TW-km) as cost slack grows."""
     fig, ax = plt.subplots(figsize=(6, 3.5))
-    ax.fill_between(slacks_pct, lo, hi, color="#2a78d6", alpha=0.3, lw=0)
-    ax.plot(slacks_pct, lo, color="#2a78d6", lw=2)
-    ax.plot(slacks_pct, hi, color="#2a78d6", lw=2)
+    ax.fill_between(slacks_pct, lo, hi, color=color, alpha=0.3, lw=0)
+    ax.plot(slacks_pct, lo, color=color, lw=2)
+    ax.plot(slacks_pct, hi, color=color, lw=2)
     ax.set_xlabel("Cost slack (% above least cost)")
-    ax.set_ylabel("New transmission (TW-km)")
-    ax.set_title("Feasible range of new transmission vs. cost slack")
+    ax.set_ylabel(quantity)
+    ax.set_title(f"Feasible range of {quantity.split(' (')[0].lower()} vs. cost slack")
     style(ax, "both")
     return fig
 
@@ -156,4 +165,31 @@ def corridor_ranges(corr_rng, slack):
                [corridor_label(k) for k in corr_rng.index], ["#2a78d6"] * len(corr_rng), lw=9, ms=7)
     ax.set_xlabel("New capacity (GW)")
     ax.set_title(f"Near-optimal expansion by corridor at {slack:.0%} slack (● = least cost)")
+    return fig
+
+
+def near_opt_space(pts, lc_point, slack, color="#2a78d6"):
+    """Pairwise 2-D views of a sampled near-optimal space: points, their convex hull, least cost.
+    pts: DataFrame (one row per MGA solve, one column per axis); lc_point: Series (axis -> value)."""
+    from itertools import combinations
+    from scipy.spatial import ConvexHull, QhullError
+
+    pairs = list(combinations(pts.columns, 2))
+    fig, axes = plt.subplots(1, len(pairs), figsize=(4.2 * len(pairs), 4))
+    for ax, (x, y) in zip(np.atleast_1d(axes), pairs):
+        xy = pts[[x, y]].to_numpy()
+        try:
+            hull = ConvexHull(xy)
+            ring = np.append(hull.vertices, hull.vertices[0])
+            ax.fill(xy[ring, 0], xy[ring, 1], color=color, alpha=0.2, lw=0)
+            ax.plot(xy[ring, 0], xy[ring, 1], color=color, lw=1.5)
+        except (QhullError, ValueError):     # points on a line or a single point: no area to draw
+            pass
+        ax.plot(xy[:, 0], xy[:, 1], ".", color=color, ms=5)
+        ax.plot(lc_point[x], lc_point[y], "o", color="black", ms=8)
+        ax.set_xlabel(x)
+        ax.set_ylabel(y)
+        style(ax, "both")
+    fig.suptitle(f"Near-optimal space at {100 * slack:.2g}% cost slack: {len(pts)} MGA solves (● = least cost)")
+    fig.tight_layout()
     return fig

@@ -26,10 +26,14 @@ electricity:
     - coal
     - nuclear
     - hydrogen_ct
+    - SMR
     - EGS
     StorageUnit:
+    - 2hr_battery_storage
     - 4hr_battery_storage
+    - 6hr_battery_storage
     - 8hr_battery_storage
+    - 10hr_battery_storage
 renewable_scenarios:
 - rcp85cooler
 costs:
@@ -40,25 +44,25 @@ costs:
     scenario: reference
   social_discount_rate: 0.02
   ptc_modifier:
-    onwind: 27.5
-    biomass: 27.5
+    onwind: 0
+    biomass: 0
   itc_modifier:
-    solar: 0.3
-    offwind: 0.3
-    offwind_floating: 0.3
-    EGS: 0.3
-    geothermal: 0.3
-    SMR: 0.3
-    nuclear: 0.3
-    hydro: 0.3
-    2hr_battery_storage: 0.3
-    4hr_battery_storage: 0.3
-    6hr_battery_storage: 0.3
-    8hr_battery_storage: 0.3
-    10hr_battery_storage: 0.3
-    8hr_PHS: 0.3
-    10hr_PHS: 0.3
-    12hr_PHS: 0.3
+    solar: 0
+    offwind: 0
+    offwind_floating: 0
+    EGS: 0
+    geothermal: 0
+    SMR: 0
+    nuclear: 0
+    hydro: 0
+    2hr_battery_storage: 0
+    4hr_battery_storage: 0
+    6hr_battery_storage: 0
+    8hr_battery_storage: 0
+    10hr_battery_storage: 0
+    8hr_PHS: 0
+    10hr_PHS: 0
+    12hr_PHS: 0
 lines:
   max_extension: 20000
 links:
