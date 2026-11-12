@@ -1,4 +1,4 @@
-,wind,CCGT,battery,solar,geothermal,OCGT,transmission (TW-km)
-least cost,9.68,0.0,0.0,0.0,0.0,37.42,18.12
-min battery,11.33,0.06,0.0,1.23,0.08,36.04,17.01
-max battery,9.58,0.0,2.49,0.0,0.0,37.31,18.17
+,wind,CCGT,battery,solar,geothermal,other,transmission (TW-km)
+least cost,38.19,10.36,0.0,1.27,0.0,0.0,1.4
+min battery,38.68,10.28,0.0,2.0,0.08,0.05,1.37
+max battery,37.84,10.34,2.4,1.62,0.0,0.0,1.35

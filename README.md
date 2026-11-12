@@ -2,7 +2,7 @@
 
 ## Data
 
-Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. The one exception is listed under [Our corrections](#our-corrections).
+Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. The exceptions are listed under [Our corrections](#our-corrections).
 
 - **Grid:** ERCOT's power plants and transmission lines, grouped into 8 zones.
 - **Demand:** NREL's Electrification Futures Study (2050, reference case).
@@ -11,9 +11,10 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
 
 ## Our corrections
 
-`corrections.py` holds the only change this repo makes to PyPSA-USA's network:
+`corrections.py` holds the only changes this repo makes to PyPSA-USA's network:
 
 - **Panhandle corridors.** ERCOT's Panhandle substations sit in ReEDS zone p48, which ReEDS treats as SPP. ReEDS therefore has no p48 to ERCOT transfer limit, and PyPSA-USA leaves the zone as an island with about 4 GW of wind. We add links from p48 to p60 (1.5 GW) and p63 (3.4 GW). Their capacity is PyPSA-USA's own physical line ratings times its `s_max_pu` (0.7). Their length and build cost come from the ReEDS cost file PyPSA-USA already uses.
+- **Panhandle gas prices.** PyPSA-USA gives every CCGT and OCGT in p48 a marginal cost of $0/MWh. This covers existing units and new-build candidates. It's because p48 is the one zone tagged as SPP, so PyPSA-USA's regional fuel-price lookup misses it. Every other zone pays $13–46/MWh. Once the corridors above connect p48, the model builds about 37 GW of "free" OCGT there, runs it nearly all year, and curtails West Texas wind. We price p48's gas like North/DFW (p63): we take p63's cost per MWh of fuel burned (marginal cost × efficiency) for the same carrier and vintage, then divide it by each p48 unit's efficiency. That gives CCGT about $26/MWh and OCGT about $43/MWh. We use p63 rather than West (p60) because West's CCGT price ($5.4/MWh) is itself unusually low.
 
 ## Setup
 
@@ -67,7 +68,7 @@ PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
 | `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
-| `corrections.py` | Our one correction to PyPSA-USA's network (Panhandle corridors) |
+| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors and gas prices) |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |
