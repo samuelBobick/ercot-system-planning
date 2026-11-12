@@ -49,11 +49,23 @@ cd pypsa-usa/workflow
     --configfile ../../config/config.ercot.yaml ../../config/notebook_settings.yaml
 ```
 
+### Full mode on Sherlock
+
+`analysis.py` is the script version of the notebook (same settings and sections). It saves figures, tables and `report.md` to `results/<mode>/`. Full mode solves with Gurobi through Sherlock's site license (`ml math gurobi/11.0.2`), because HiGHS takes over 2.5 hours per full-mode solve. Gurobi takes about 4 minutes.
+
+```bash
+sbatch scripts/setup_and_build.sbatch   # uv env (needs gcc/12), ipopt (scripts/ipopt_env.sh), full-mode network
+bash scripts/run_full.sh                # Slurm arrays: single-target MGA -> directions -> figures (about 2 h)
+```
+
+PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in `pypsa-usa/workflow/` link to `$SCRATCH/ercot-system-planning/pypsa-usa-workflow/`. Everything there can be downloaded or rebuilt again.
+
 ## What's in Here
 
 | File | What it is |
 |---|---|
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
+| `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
 | `corrections.py` | Our one correction to PyPSA-USA's network (Panhandle corridors) |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |

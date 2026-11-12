@@ -1,0 +1,290 @@
+"""ERCOT system planning analysis (script version of analysis.ipynb).
+
+    python analysis.py --mode light                       # everything, in one process
+    python analysis.py --mode full --build-only           # build PyPSA-USA's network only
+    python analysis.py --mode full --stage single --task 3 --ntasks 20     # one worker's share of solves
+    python analysis.py --mode full --stage directions --task 3 --ntasks 20
+    python analysis.py --mode full                        # solve whatever isn't cached, save figures and tables
+
+Every solve is cached in results/<mode>/ (see model.Study), so workers can split the solves across a
+Slurm array and a final run without --stage only redraws. Figures go to results/<mode>/figures/,
+tables to results/<mode>/tables/ and results/<mode>/report.md.
+
+Run modes:
+- "light" uses PyPSA-USA's time segmentation (30 segments), which merges hours with similar demand
+  and weather into one step. Runs in a few minutes on a laptop.
+- "full" uses PyPSA-USA's default time resolution (3-hour steps) and is meant for Sherlock.
+"""
+import argparse
+import os; os.environ["TQDM_DISABLE"] = "1"
+import logging, warnings
+from pathlib import Path
+
+import matplotlib; matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+import yaml
+from pypsa.optimization.mga import generate_directions_halton
+
+from pypsa_usa import PyPSAUSA, build_network
+from model import Study, group, new_candidates, corridors
+from plots import (COLORS, existing_transfer_gw, grid_pair, capacity_bars, tech_ranges,
+                   slack_sweep, corridor_ranges, stacked_builds, corridor_label, near_opt_space)
+
+logging.disable(logging.WARNING); warnings.filterwarnings("ignore")
+pd.set_option("display.max_colwidth", 120)
+
+# ===================== RUN SETTINGS =====================
+PYPSA_USA = Path("pypsa-usa/workflow")
+TIME_OPTS = {"light": "REM-30seg", "full": "REM-3h"}  # PyPSA-USA opts: 30 segments or 3-hour steps
+TRANSMISSION = "vopt"                    # PyPSA-USA ll: "vopt" lets corridors expand; "v1.0" freezes them
+
+# light: HiGHS (no license needed). full: Gurobi with PyPSA-USA's own gurobi-default options (barrier, no
+# crossover, 8 threads) -- HiGHS takes 2.5+ hours per full-mode solve, Gurobi ~4 min. On Sherlock, Gurobi's
+# license comes from the module: `ml math gurobi/11.0.2` (Stanford token server).
+SOLVER = {"light": dict(solver_name="highs", log_to_console=False),
+          "full": dict(solver_name="gurobi", **yaml.safe_load(open(Path(__file__).resolve().parent / PYPSA_USA / "repo_data/config/config.default.yaml"))
+                       ["solving"]["solver_options"]["gurobi-default"])}
+
+# TODO: check out lit review, slack should likely be VERY low
+MAIN_SLACK = 0.01                        # slack for main result (in the research question we wrote 5%, feel free to toggle)
+SLACKS     = [0.0001, 0.001, 0.0025, 0.005, 0.01]   # sweep of slacks
+
+FOCUSES = ["transmission", "battery", "EGS"]   # section 3 is drawn for each of these
+N_DIRECTIONS = 60                        # section 5: directions through the near-optimal space
+# ========================================================
+
+# ===================== PYPSA-USA SETTINGS =====================
+# There are many more settings in config/config.ercot.yaml. These are the main ones we will want to change.
+PYPSA_USA_SETTINGS = {
+    "scenario": {
+        "interconnect":      ["texas"],      # usa | texas | western | eastern (default: western)
+        # By default, PyPSA has planning horizons set to (2030, 2040, 2050)
+        # At each solve, it uses that year's technology/fuel costs and load
+        # Right now, we are just solving once at 2050, need to figure out is this is the right thing to do
+        "planning_horizons": [2050],         # any of 2018-2023 (historical) | 2030 | 2040 | 2050 (default: 2030, 2040, 2050)
+        # "Clusters" means that all TX substations are clustered into 8 loads, and those loads are connected with transmission lines
+        "clusters":          [8],            # number of model zones (default: 33)
+    },
+    "electricity": {
+        "demand": {
+            # Currently using NLR's Electrification Futures Study https://data.nlr.gov/submissions/126
+            "profile": "efs",                # efs | eia | eer | servm (California only) (default: efs)
+            "scenario": {"efs_case": "reference",    # reference | medium | high (default: reference)
+                         "efs_speed": "moderate"},   # slow | moderate | rapid (default: moderate)
+        },
+        # Economic: means you can retire early if it's objective-suboptimal. Technical means you must keep the plant to retirement
+        "retirement": "economic",            # economic | technical (default: economic)
+        "honor_planned_retirements": True,   # retire units at their EIA planned dates: True | False (default: True)
+        "extendable_carriers": {             # technologies the model is allowed to build
+            "Generator": ["solar", "onwind", "offwind_floating", "OCGT", "CCGT", "CCGT-95CCS",
+                          "coal", "nuclear", "hydrogen_ct",
+                          "SMR",             # small modular reactor (ATB "Nuclear - Small"), buildable in every zone
+                          "EGS"],            # EGS = enhanced geothermal system
+            "StorageUnit": ["2hr_battery_storage", "4hr_battery_storage", "6hr_battery_storage",   # every duration ATB has costs for
+                            "8hr_battery_storage", "10hr_battery_storage"],   # Xhr_battery_storage, X = 2..10 (default: 4hr, 8hr)
+        },
+    },
+    # Climate future scenario affects renewable generation
+    "renewable_scenarios": ["rcp85cooler"],  # GODEEEP climate: historical (data on Sherlock only) | rcp45cooler | rcp45hotter | rcp85cooler | rcp85hotter (default: rcp85cooler)
+    # Currently using NLR annual technology baseline https://atb.nlr.gov/
+    "costs": {
+        "atb": {"scenario": "Moderate",      # NREL ATB: Advanced | Moderate | Conservative (default: Moderate)
+                "model_case": "Market"},     # Market | R&D (default: Market)
+        "aeo": {"scenario": "reference"},    # EIA AEO fuel prices: reference | high | low (default: reference)
+        "social_discount_rate": 0.02,        # fraction (default: 0.02)
+        # TODO: what federal policies do we want to assume given IRA + BBB + future?
+        "ptc_modifier": {"onwind": 0, "biomass": 0},   # production tax credit, $/MWh per technology (default: same)
+        "itc_modifier": {t: 0 for t in [                    # investment tax credit, fraction of capex per technology (default: 0.3 for each of these)
+            "solar", "offwind", "offwind_floating", "EGS", "geothermal", "SMR", "nuclear", "hydro",
+            "2hr_battery_storage", "4hr_battery_storage", "6hr_battery_storage", "8hr_battery_storage",
+            "10hr_battery_storage", "8hr_PHS", "10hr_PHS", "12hr_PHS"]},
+    },
+    "lines": {"max_extension": 20000},       # MW each line may grow beyond today's capacity (default: 20000)
+    "links": {"max_extension": 20000},       # same, for DC links (default: 20000)
+}
+# ==============================================================
+
+FOCUS_SPECS = {   # section 3: MGA target, axis label, value of a result, color
+    "transmission": ("tx", "New transmission (TW-km)", lambda r: r["tx_twkm"], "#2a78d6"),
+    "battery": ("tech:battery", "New battery (GW)", lambda r: r["new"]["battery"], COLORS["battery"]),
+    "EGS": ("tech:EGS", "New EGS (GW)", lambda r: r["new_by_carrier"].get("EGS", 0), COLORS["geothermal"]),
+}
+AXES = {"EGS (GW)": "tech:EGS",                # clean firm: EGS only for now
+        "battery (GW)": "tech:battery",        # new battery power, all durations
+        "transmission (TW-km)": "tx"}          # new transmission
+
+
+def new_techs(net):
+    cand_g, _ = new_candidates(net)
+    return sorted(net.generators.loc[cand_g, "carrier"].unique().tolist()) + ["battery"]
+
+
+def new_of(r, t):
+    return r["new"]["battery"] if t == "battery" else r["new_by_carrier"].get(t, 0)
+
+
+def coords(r):
+    return pd.Series({"EGS (GW)": r["new_by_carrier"].get("EGS", 0), "battery (GW)": r["new"]["battery"],
+                      "transmission (TW-km)": r["tx_twkm"]})
+
+
+def single_runs(net):
+    """Every (target, sense, slack) MGA run that sections 2-5 need, deduplicated, in a stable order."""
+    runs = [(f"tech:{t}", s, MAIN_SLACK) for t in new_techs(net) for s in ("min", "max")]
+    runs += [("tx", s, MAIN_SLACK) for s in ("min", "max")]
+    runs += [(FOCUS_SPECS[f][0], s, x) for f in FOCUSES for x in SLACKS for s in ("min", "max")]
+    runs += [(f"corridor:{k}", s, MAIN_SLACK) for k in corridors(net) for s in ("min", "max")]
+    runs += [(t, s, MAIN_SLACK) for t in AXES.values() for s in ("min", "max")]
+    return list(dict.fromkeys(runs))
+
+
+def directions(study):
+    """Section 5 directions, scaled by each axis's single-axis maximum (needs those runs cached)."""
+    scale = {a: coords(study.run(t, "max", MAIN_SLACK))[a] for a, t in AXES.items()}
+    return generate_directions_halton(list(AXES), N_DIRECTIONS, seed=0).to_dict("records"), scale
+
+
+class Report:
+    """Saves figures and tables to results/<mode>/ and collects the tables in report.md."""
+
+    def __init__(self, out):
+        self.out = Path(out)
+        (self.out / "figures").mkdir(parents=True, exist_ok=True)
+        (self.out / "tables").mkdir(parents=True, exist_ok=True)
+        self.md = []
+
+    def heading(self, text):
+        self.md.append(f"\n## {text}\n")
+        print(f"\n=== {text}")
+
+    def text(self, text):
+        self.md.append(text + "\n")
+        print(text)
+
+    def fig(self, name, fig=None):
+        fig = fig or plt.gcf()
+        path = self.out / "figures" / f"{name}.png"
+        fig.savefig(path, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        self.md.append(f"![{name}](figures/{name}.png)\n")
+
+    def table(self, name, df):
+        df.to_csv(self.out / "tables" / f"{name}.csv")
+        self.md.append(f"`tables/{name}.csv`\n\n```\n{df.to_string()}\n```\n")
+        print(df.to_string())
+
+    def save(self, title):
+        (self.out / "report.md").write_text(f"# {title}\n" + "\n".join(self.md))
+
+
+def analysis(study, usa, mode):
+    net = study.net
+    rep = Report(study.results_dir)
+
+    rep.heading("New-build costs (PyPSA-USA / NREL ATB)")
+    rep.table("00_costs", usa.costs_table())
+
+    # ---------- 1. Least-cost 2050 system ----------
+    rep.heading("1. Least-cost 2050 system")
+    lc = study.run()
+    rep.fig("01_least_cost_grid", grid_pair(
+        net, (existing_transfer_gw(net), "#a3a29b", "Existing transfer limits (GW)"),
+        (lc["tx"], "#2a78d6", f"Least-cost new transmission: {lc['tx'].sum():.1f} GW, {lc['tx_twkm']:.1f} TW-km")))
+    rep.fig("01_least_cost_capacity", capacity_bars(lc))
+    rep.text(f"Total cost ${lc['cost']:.2f} bn/yr, CO2 {lc['co2']:.1f} Mt/yr")
+    rep.table("01_least_cost_capacity",
+              pd.DataFrame({"today (GW)": lc["existing"], "kept (GW)": lc["kept"], "new (GW)": lc["new"]}).round(1))
+
+    # ---------- 2. Technology and transmission ranges ----------
+    rep.heading(f"2. Technology and transmission ranges within {100 * MAIN_SLACK:.2g}% of least cost (MGA)")
+    techs = new_techs(net)
+    rng = pd.DataFrame({t: [new_of(study.run(f"tech:{t}", s, MAIN_SLACK), t) for s in ("min", "max")] for t in techs},
+                       index=["min", "max"]).T
+    tx_rng = [study.run("tx", s, MAIN_SLACK)["tx_twkm"] for s in ("min", "max")]
+    rep.fig("02_tech_ranges", tech_ranges(rng, tx_rng, [new_of(lc, t) for t in techs], lc["tx_twkm"], techs,
+                                          [COLORS[group(t)] for t in techs], MAIN_SLACK,
+                                          zoom=["onwind", "solar", "battery"]))
+    rep.table("02_tech_ranges", pd.concat([rng.round(1), pd.DataFrame([tx_rng], index=["transmission (TW-km)"],
+                                                                      columns=["min", "max"]).round(1)]))
+
+    # ---------- 3. Near-optimal amounts of transmission / battery / EGS, and their substitutes ----------
+    for focus in FOCUSES:
+        target, quantity, value, color = FOCUS_SPECS[focus]
+        rep.heading(f"3. How much {focus} is near-optimal, and what substitutes for it?")
+        lo = [value(lc)] + [value(study.run(target, "min", s)) for s in SLACKS]
+        hi = [value(lc)] + [value(study.run(target, "max", s)) for s in SLACKS]
+        rep.fig(f"03_{focus}_slack_sweep", slack_sweep([0] + [100 * s for s in SLACKS], lo, hi, quantity, color))
+        rep.table(f"03_{focus}_slack_sweep", pd.DataFrame({"min": lo, "max": hi},
+                                                          index=pd.Index([0] + [100 * s for s in SLACKS], name="slack (%)")).round(3))
+        f_min, f_max = study.run(target, "min", MAIN_SLACK), study.run(target, "max", MAIN_SLACK)
+        rep.fig(f"03_{focus}_grid", grid_pair(
+            net, (f_min["tx"], "#2a78d6", f"New transmission, min {focus} at {100 * MAIN_SLACK:.2g}%: {f_min['tx_twkm']:.1f} TW-km"),
+            (f_max["tx"], "#2a78d6", f"New transmission, max {focus} at {100 * MAIN_SLACK:.2g}%: {f_max['tx_twkm']:.1f} TW-km")))
+        cases = stacked_builds(pd.DataFrame({"least cost": lc["new"], f"min {focus}": f_min["new"],
+                                             f"max {focus}": f_max["new"]}).T, f"New builds by {focus} case", 3)
+        rep.fig(f"03_{focus}_builds")
+        rep.table(f"03_{focus}_builds",
+                  cases.assign(**{"transmission (TW-km)": [lc["tx_twkm"], f_min["tx_twkm"], f_max["tx_twkm"]]}).round(2))
+
+    # ---------- 4. Corridors ----------
+    rep.heading(f"4. Which corridors are always worth expanding? (at {100 * MAIN_SLACK:.2g}% slack)")
+    K = corridors(net)
+    corr_rng = pd.DataFrame({k: [study.run(f"corridor:{k}", s, MAIN_SLACK)["tx"][k] for s in ("min", "max")] for k in K},
+                            index=["min", "max"]).T
+    corr_rng["least cost"] = lc["tx"]
+    corr_rng = corr_rng.sort_values("max", ascending=False)
+    rep.fig("04_corridor_ranges", corridor_ranges(corr_rng, MAIN_SLACK))
+    rep.table("04_corridor_ranges", corr_rng.rename(index=corridor_label).round(2))
+
+    # ---------- 5. Trade-off between transmission, storage and clean firm ----------
+    rep.heading(f"5. Trade-off between transmission, storage and clean firm (at {100 * MAIN_SLACK:.2g}% slack)")
+    axis_runs = {(a, s): coords(study.run(t, s, MAIN_SLACK)) for a, t in AXES.items() for s in ("min", "max")}
+    dirs, scale = directions(study)
+    pts = pd.DataFrame([coords(study.run_direction(AXES, d, scale, MAIN_SLACK)) for d in dirs]
+                       + list(axis_runs.values()), columns=list(AXES))
+    rep.fig("05_near_opt_space", near_opt_space(pts, coords(lc), MAIN_SLACK))
+    pts.to_csv(rep.out / "tables" / "05_near_opt_points.csv")
+    rep.table("05_near_opt_space", pd.DataFrame({"least cost": coords(lc), "min": pts.min(), "max": pts.max()}).round(2))
+
+    rep.save(f"ERCOT system planning: {mode} mode ({TIME_OPTS[mode]})")
+    print(f"\nSaved figures and tables to {rep.out}/")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--mode", choices=["light", "full"], default="light")
+    p.add_argument("--build-only", action="store_true", help="build PyPSA-USA's network and stop")
+    p.add_argument("--stage", choices=["single", "directions"], help="solve this worker's share of one stage's runs")
+    p.add_argument("--task", type=int, default=0)
+    p.add_argument("--task-from-array", action="store_true", help="take --task from $SLURM_ARRAY_TASK_ID")
+    p.add_argument("--ntasks", type=int, default=1)
+    p.add_argument("--cores", type=int, default=4, help="Snakemake cores for the network build")
+    a = p.parse_args()
+    if a.task_from_array:
+        a.task = int(os.environ["SLURM_ARRAY_TASK_ID"])
+
+    os.chdir(Path(__file__).resolve().parent)
+    path = build_network(PYPSA_USA, PYPSA_USA_SETTINGS, TRANSMISSION, TIME_OPTS[a.mode], cores=a.cores,
+                         build=a.stage is None)   # workers use the network the build step made
+    if a.build_only:
+        return
+    usa = PyPSAUSA(PYPSA_USA, path)
+    study = Study(usa, SOLVER[a.mode], Path("results") / a.mode)
+
+    if a.stage == "single":
+        study.run()
+        for target, sense, slack in single_runs(study.net)[a.task::a.ntasks]:
+            print("solving", target, sense, slack, flush=True)
+            study.run(target, sense, slack)
+    elif a.stage == "directions":
+        dirs, scale = directions(study)
+        for d in dirs[a.task::a.ntasks]:
+            print("solving direction", d, flush=True)
+            study.run_direction(AXES, d, scale, MAIN_SLACK)
+    else:
+        analysis(study, usa, a.mode)
+
+
+if __name__ == "__main__":
+    main()

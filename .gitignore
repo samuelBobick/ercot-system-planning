@@ -7,3 +7,6 @@ pypsa-usa/
 
 # Cached solve results (regenerable)
 results/
+
+# Slurm job logs
+logs/
