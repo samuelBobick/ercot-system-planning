@@ -12,10 +12,10 @@ carrier
 4hr_battery_storage                 106097.4                    0.0
 6hr_battery_storage                 140273.8                    0.0
 8hr_battery_storage                 174450.3                    0.0
-CCGT                                104959.4                   17.2
+CCGT                                104959.4                   21.0
 CCGT-95CCS                          176873.6                   29.4
 EGS                                 493077.6                    0.0
-OCGT                                 92601.1                   30.8
+OCGT                                 92601.1                   36.2
 SMR                                 422408.5                   10.1
 coal                                279393.5                   22.8
 hydrogen_ct                          95961.6                  201.3
@@ -32,20 +32,20 @@ solar                                57101.1                    0.0
 
 ![01_least_cost_capacity](figures/01_least_cost_capacity.png)
 
-Total cost $12.90 bn/yr, CO2 239.3 Mt/yr
+Total cost $13.99 bn/yr, CO2 93.0 Mt/yr
 
 `tables/01_least_cost_capacity.csv`
 
 ```
             today (GW)  kept (GW)  new (GW)
 carrier                                    
-wind              42.7       42.7       9.7
-CCGT              47.0       37.6       0.0
+wind              42.7       42.7      38.2
+CCGT              47.0       46.7      10.4
 battery           25.6       25.6       0.0
-solar             49.8       49.8       0.0
+solar             49.8       49.8       1.3
 nuclear            5.1        0.0       0.0
 geothermal         0.0        0.0       0.0
-OCGT              25.9       12.0      37.4
+OCGT              25.9       17.8       0.0
 coal              13.8        0.0       0.0
 other              1.6        1.6       0.0
 ```
@@ -59,19 +59,19 @@ other              1.6        1.6       0.0
 
 ```
                        min   max
-CCGT                   0.0  12.3
-CCGT-95CCS             0.0   0.9
+CCGT                   4.8  19.9
+CCGT-95CCS             0.0   1.0
 EGS                    0.0   0.3
-OCGT                  19.6  48.3
+OCGT                   0.0   2.2
 SMR                    0.0   0.5
-coal                   0.0   0.6
-hydrogen_ct            0.0   1.7
+coal                   0.0   0.7
+hydrogen_ct            0.0   1.9
 nuclear                0.0   0.4
-offwind_floating       0.0   0.4
-onwind                 0.0  28.2
-solar                  0.0  11.4
-battery                0.0   2.5
-transmission (TW-km)   6.9  26.4
+offwind_floating       0.0   0.5
+onwind                25.0  49.9
+solar                  0.0  14.1
+battery                0.0   2.4
+transmission (TW-km)   0.0   5.6
 ```
 
 
@@ -82,14 +82,14 @@ transmission (TW-km)   6.9  26.4
 `tables/03_transmission_slack_sweep.csv`
 
 ```
-              min     max
-slack (%)                
-0.00       18.118  18.118
-0.01       17.098  19.132
-0.10       14.758  20.971
-0.25       12.347  22.555
-0.50        9.661  24.232
-1.00        6.923  26.398
+             min    max
+slack (%)              
+0.00       1.400  1.400
+0.01       1.292  1.520
+0.10       0.884  2.190
+0.25       0.443  3.054
+0.50       0.092  4.092
+1.00       0.000  5.623
 ```
 
 ![03_transmission_grid](figures/03_transmission_grid.png)
@@ -99,10 +99,10 @@ slack (%)
 `tables/03_transmission_builds.csv`
 
 ```
-carrier            wind  solar   OCGT  transmission (TW-km)
-least cost         9.68   0.00  37.42                 18.12
-min transmission  24.45   2.28  22.80                  6.92
-max transmission   0.36   0.00  46.65                 26.40
+carrier            wind   CCGT  battery  solar  transmission (TW-km)
+least cost        38.19  10.36     0.00   1.27                  1.40
+min transmission  38.69   8.98     0.07   4.81                  0.00
+max transmission  31.61  18.30     0.00   0.00                  5.62
 ```
 
 
@@ -117,10 +117,10 @@ max transmission   0.36   0.00  46.65                 26.40
 slack (%)            
 0.00       0.0  0.000
 0.01       0.0  0.026
-0.10       0.0  0.259
-0.25       0.0  0.637
-0.50       0.0  1.260
-1.00       0.0  2.493
+0.10       0.0  0.249
+0.25       0.0  0.613
+0.50       0.0  1.214
+1.00       0.0  2.404
 ```
 
 ![03_battery_grid](figures/03_battery_grid.png)
@@ -130,10 +130,10 @@ slack (%)
 `tables/03_battery_builds.csv`
 
 ```
-carrier       wind  CCGT  battery  solar  geothermal   OCGT  transmission (TW-km)
-least cost    9.68  0.00     0.00   0.00        0.00  37.42                 18.12
-min battery  11.33  0.06     0.00   1.23        0.08  36.04                 17.01
-max battery   9.58  0.00     2.49   0.00        0.00  37.31                 18.17
+carrier       wind   CCGT  battery  solar  geothermal  other  transmission (TW-km)
+least cost   38.19  10.36      0.0   1.27        0.00   0.00                  1.40
+min battery  38.68  10.28      0.0   2.00        0.08   0.05                  1.37
+max battery  37.84  10.34      2.4   1.62        0.00   0.00                  1.35
 ```
 
 
@@ -148,10 +148,10 @@ max battery   9.58  0.00     2.49   0.00        0.00  37.31                 18.1
 slack (%)            
 0.00       0.0  0.000
 0.01       0.0  0.003
-0.10       0.0  0.031
-0.25       0.0  0.078
-0.50       0.0  0.157
-1.00       0.0  0.313
+0.10       0.0  0.034
+0.25       0.0  0.086
+0.50       0.0  0.172
+1.00       0.0  0.344
 ```
 
 ![03_EGS_grid](figures/03_EGS_grid.png)
@@ -161,10 +161,10 @@ slack (%)
 `tables/03_EGS_builds.csv`
 
 ```
-carrier      wind  CCGT  battery  solar  geothermal   OCGT  other  transmission (TW-km)
-least cost   9.68  0.00      0.0   0.00        0.00  37.42   0.00                 18.12
-min EGS     11.11  0.07      0.3   1.23        0.00  36.35   0.05                 17.24
-max EGS      9.66  0.00      0.0   0.00        0.31  37.31   0.00                 18.03
+carrier      wind   CCGT  battery  solar  geothermal  other  transmission (TW-km)
+least cost  38.19  10.36      0.0   1.27        0.00   0.00                  1.40
+min EGS     38.77  10.22      0.3   1.99        0.00   0.06                  1.37
+max EGS     38.09  10.36      0.0   1.24        0.34   0.00                  1.40
 ```
 
 
@@ -175,20 +175,20 @@ max EGS      9.66  0.00      0.0   0.00        0.31  37.31   0.00               
 `tables/04_corridor_ranges.csv`
 
 ```
-                             min    max  least cost
-Panhandle – West            3.34  34.12       18.43
-Panhandle – North (DFW)     0.00  30.06       13.36
-West – Far West             0.00  23.77        0.00
-West Central – Far West     0.00  22.05        3.32
-West – West Central         0.00  20.44        7.15
-West Central – South        0.00  20.02       10.47
-West Central – Central      0.00  15.89        0.00
-North (DFW) – Central       0.00  15.08        0.86
-West – North (DFW)          0.00  12.28        0.00
-Central – Houston           0.00  11.26        5.25
-South – Houston             0.00   9.06        0.00
-Central – South             0.00   8.72        0.00
-West Central – North (DFW)  0.00   2.54        0.00
+                            min    max  least cost
+West – Far West             0.0  18.06        0.00
+Panhandle – West            0.0  13.73        1.63
+Central – Houston           0.0  11.68        4.54
+West Central – Far West     0.0  11.16        0.00
+Central – South             0.0   9.93        0.00
+South – Houston             0.0   9.43        0.00
+West – North (DFW)          0.0   7.84        0.00
+West – West Central         0.0   7.44        0.00
+West Central – South        0.0   4.91        0.00
+Panhandle – North (DFW)     0.0   4.78        0.00
+West Central – Central      0.0   4.55        0.00
+North (DFW) – Central       0.0   3.93        0.00
+West Central – North (DFW)  0.0   3.15        0.00
 ```
 
 
@@ -199,8 +199,8 @@ West Central – North (DFW)  0.00   2.54        0.00
 `tables/05_near_opt_space.csv`
 
 ```
-                      least cost   min    max
-EGS (GW)                    0.00  0.00   0.31
-battery (GW)                0.00  0.00   2.49
-transmission (TW-km)       18.12  6.92  26.40
+                      least cost  min   max
+EGS (GW)                     0.0  0.0  0.34
+battery (GW)                 0.0  0.0  2.40
+transmission (TW-km)         1.4  0.0  5.62
 ```

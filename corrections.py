@@ -16,15 +16,36 @@ We add the missing corridors back as PyPSA-USA-style _fwd/_rev AC links:
     (0.7) -- the same s_nom <-> ReEDS-MW conversion PyPSA-USA uses when calibrating TAMU lines
     (calibrate_tamu_transmission_capacity)
   - cost/efficiency/lifetime formulas: copied from PyPSA-USA's add_itls (cluster_network.py)
+
+Panhandle gas prices (p48 CCGT/OCGT)
+------------------------------------
+PyPSA-USA leaves every CCGT and OCGT in p48 -- existing units and new-build candidates -- with a
+marginal cost of $0/MWh. Every other zone gets an EIA fuel price ($13-46/MWh). p48 is the one bus
+tagged as SPP (reeds_ba SWPP, Eastern Interconnect), and the fuel price PyPSA-USA attaches to gas
+plants is looked up by region, so p48's gas plants never get one. (The existing p48 plants do carry a
+fuel_cost of $3.20/MMBtu, about p63's $3.19, but it is not turned into a marginal cost.) While p48 was
+an island this did not matter. Once the corridors above connect it, the model builds ~37 GW of
+"free-fuel" OCGT there, runs it at a ~90% capacity factor, and curtails West Texas wind to make room.
+
+We price p48's gas like North / DFW (p63), the ERCOT zone it connects to with the larger corridor:
+  - p63's cost per MWh of fuel burned, marginal_cost * efficiency, capacity-weighted over p63 units of
+    the same carrier and vintage (existing / new-build candidate)
+  - divided by each p48 unit's own efficiency, so p48's (slightly less efficient) units pay more per MWh_e
+p63 rather than West (p60) because West's CCGT price ($5.4/MWh) is itself unusually low. Only gas
+carriers with a $0 marginal cost in p48 and a positive one in p63 are changed; if PyPSA-USA fixes this
+upstream, nothing is changed.
 """
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pypsa
 
 PANHANDLE = "p48"
+GAS_PRICE_ZONE = "p63"                 # North / DFW: where p48's gas prices come from
+GAS_CARRIERS = ["CCGT", "OCGT"]
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1"     # part of the result-cache key: bump when this file changes results
+VERSION = "panhandle-corridors-v1+p48-gas-price-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -82,7 +103,32 @@ def add_panhandle_corridors(n, workflow, network_path):
     return add
 
 
+def price_panhandle_gas(n):
+    """Give p48's $0 CCGT/OCGT units p63's fuel cost (in place). Returns a table of what was changed."""
+    g = n.generators
+    if PANHANDLE not in n.buses.index:
+        return pd.DataFrame()
+    dynamic = n.generators_t.marginal_cost.columns
+    rows = []
+    for carrier in GAS_CARRIERS:
+        for existing in (True, False):
+            sel = (g.carrier == carrier) & ((g.p_nom > 0) == existing)
+            fix = g.index[sel & (g.bus == PANHANDLE) & (g.marginal_cost == 0)]
+            ref = g.index[sel & (g.bus == GAS_PRICE_ZONE) & (g.marginal_cost > 0)]
+            if fix.empty or ref.empty:
+                continue
+            assert not fix.union(ref).isin(dynamic).any(), "time-varying marginal costs: handle them here too"
+            weights = g.loc[ref, "p_nom"] if existing else None
+            fuel = np.average(g.loc[ref, "marginal_cost"] * g.loc[ref, "efficiency"], weights=weights)  # $/MWh_th
+            n.generators.loc[fix, "marginal_cost"] = fuel / g.loc[fix, "efficiency"]
+            rows += [{"generator": i, "carrier": carrier, "existing": existing, "p_nom": g.at[i, "p_nom"],
+                      "efficiency": g.at[i, "efficiency"], "marginal_cost": n.generators.at[i, "marginal_cost"]}
+                     for i in fix]
+    return pd.DataFrame(rows)
+
+
 def apply(n, workflow, network_path):
     """All our corrections, in order."""
     add_panhandle_corridors(n, workflow, network_path)
+    price_panhandle_gas(n)
     return n

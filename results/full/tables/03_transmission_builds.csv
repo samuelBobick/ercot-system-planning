@@ -1,4 +1,4 @@
-,wind,solar,OCGT,transmission (TW-km)
-least cost,9.68,0.0,37.42,18.12
-min transmission,24.45,2.28,22.8,6.92
-max transmission,0.36,0.0,46.65,26.4
+,wind,CCGT,battery,solar,transmission (TW-km)
+least cost,38.19,10.36,0.0,1.27,1.4
+min transmission,38.69,8.98,0.07,4.81,0.0
+max transmission,31.61,18.3,0.0,0.0,5.62

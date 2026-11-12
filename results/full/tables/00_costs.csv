@@ -4,10 +4,10 @@ carrier,capital cost ($/MW-yr),marginal cost ($/MWh)
 4hr_battery_storage,106097.4,0.0
 6hr_battery_storage,140273.8,0.0
 8hr_battery_storage,174450.3,0.0
-CCGT,104959.4,17.2
+CCGT,104959.4,21.0
 CCGT-95CCS,176873.6,29.4
 EGS,493077.6,0.0
-OCGT,92601.1,30.8
+OCGT,92601.1,36.2
 SMR,422408.5,10.1
 coal,279393.5,22.8
 hydrogen_ct,95961.6,201.3
