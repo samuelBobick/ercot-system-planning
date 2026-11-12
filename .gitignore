@@ -5,8 +5,10 @@ __pycache__/
 .DS_Store
 pypsa-usa/
 
-# Cached solve results (regenerable)
-results/
+# Cached solves (regenerable) and archived old runs. results/<mode>/runs/ is committed.
+results/**/*.pkl
+results/*/cache/
+results/archive/
 
 # Slurm job logs
 logs/

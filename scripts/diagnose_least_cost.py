@@ -1,9 +1,9 @@
 """Diagnostics for the least-cost solution in light and full mode: demand, peaks, dispatch, retirements.
 
-    python scripts/diagnose_least_cost.py      # run from the repo root, inside a job (`ml math gurobi/11.0.2`)
+    python scripts/diagnose_least_cost.py [name]   # inside a job (`ml math gurobi/11.0.2`); name defaults to date/time
 
 Solves least cost for each mode (light: HiGHS, as in the notebook; full: Gurobi), saves the solved networks to
-$SCRATCH/ercot-system-planning/solved/, and writes results/diagnostics/least_cost_diagnostics.md.
+$SCRATCH/ercot-system-planning/solved/, and writes results/diagnostics/<name>.md (never overwritten).
 """
 import os
 import sys
@@ -14,11 +14,15 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.chdir(Path(__file__).resolve().parents[1])
+from datetime import datetime
+
 import analysis as a
 from model import Study, new_candidates
 from pypsa_usa import PyPSAUSA, build_network
 
 OUT = Path("results/diagnostics"); OUT.mkdir(parents=True, exist_ok=True)
+NAME = sys.argv[1] if len(sys.argv) > 1 else datetime.now().strftime("%Y-%m-%d_%H%M")
+assert not (OUT / f"{NAME}.md").exists(), f"{OUT / NAME}.md exists; pick another name"
 SOLVED = Path(os.environ["SCRATCH"]) / "ercot-system-planning/solved"; SOLVED.mkdir(parents=True, exist_ok=True)
 md = []
 
@@ -33,9 +37,9 @@ def table(df):
 
 def diagnose(mode):
     path = build_network(a.PYPSA_USA, a.PYPSA_USA_SETTINGS, a.TRANSMISSION, a.TIME_OPTS[mode], build=(mode == "light"))
-    study = Study(PyPSAUSA(a.PYPSA_USA, path), a.SOLVER[mode], Path("results") / f"diagnostics-{mode}-cache")
+    study = Study(PyPSAUSA(a.PYPSA_USA, path), a.SOLVER[mode], Path("results") / mode / "cache")
     n = study.base()
-    n.export_to_netcdf(SOLVED / f"least_cost_{mode}.nc")
+    n.export_to_netcdf(SOLVED / f"least_cost_{mode}_{NAME}.nc")
     g, s = n.generators, n.storage_units
     w = n.snapshot_weightings.generators
     hours = w.sum()
@@ -46,24 +50,28 @@ def diagnose(mode):
     say(f"Demand: {(load * w).sum() / 1e6:.0f} TWh/yr, peak {load.max() / 1e3:.1f} GW, "
         f"mean {(load * w).sum() / hours / 1e3:.1f} GW, min {load.min() / 1e3:.1f} GW")
 
-    # dispatch and capacity by carrier
+    # dispatch and capacity by carrier, counting only plants in service in the model year
+    active = n.components["Generator"].get_active_assets(n.investment_periods[-1])
+    ga = g[active]
     p = n.generators_t.p
     gen = p.mul(w, axis=0).sum().groupby(g.carrier).sum() / 1e6
-    cap = g.p_nom_opt.groupby(g.carrier).sum() / 1e3
-    avail = (n.generators_t.p_max_pu.reindex(columns=g.index).fillna(g.p_max_pu).mul(w, axis=0).sum() / hours)
-    df = pd.DataFrame({"capacity (GW)": cap, "generation (TWh)": gen,
+    cap = ga.p_nom_opt.groupby(ga.carrier).sum() / 1e3
+    pmax = n.generators_t.p_max_pu.reindex(columns=ga.index).fillna(ga.p_max_pu)
+    avail_mwh = (pmax * ga.p_nom_opt).mul(w, axis=0).sum().groupby(ga.carrier).sum()
+    df = pd.DataFrame({"capacity in service (GW)": cap, "generation (TWh)": gen,
                        "capacity factor": gen * 1e6 / (cap * 1e3 * hours).replace(0, np.nan),
-                       "mean availability (p_max_pu)": avail.groupby(g.carrier).mean()})
+                       "curtailment (%)": 100 * (1 - gen * 1e6 / avail_mwh.replace(0, np.nan))})
     df.loc["storage (net discharge)"] = [s.p_nom_opt.sum() / 1e3, (n.storage_units_t.p.mul(w, axis=0).sum().sum()) / 1e6,
                                          np.nan, np.nan]
     say("\nCapacity and dispatch by carrier:"); table(df.round(3).sort_values("generation (TWh)", ascending=False))
 
     # existing vs kept vs new, with cost parameters: why plants retire or get built
     new_g, _ = new_candidates(n)
-    g2 = g.assign(kind=np.where(g.index.isin(new_g), "new", "existing"))
+    g2 = g.assign(kind=np.where(g.index.isin(new_g), "new", "existing"), active=active)
     cols = g2.groupby(["carrier", "kind"]).apply(lambda d: pd.Series({
         "units": len(d),
         "p_nom (GW)": d.p_nom.sum() / 1e3,
+        "past lifetime (GW)": d.p_nom[~d.active].sum() / 1e3,
         "p_nom_opt (GW)": d.p_nom_opt.sum() / 1e3,
         "capital/FOM ($/MW-yr, cap-weighted)": np.average(d.capital_cost, weights=d.p_nom_opt.clip(lower=1e-3) if d.p_nom_opt.sum() > 1 else None),
         "marginal ($/MWh, mean)": d.marginal_cost.mean() if "marginal_cost" in d else np.nan,
@@ -74,13 +82,13 @@ def diagnose(mode):
 
     # peakers: how often does new OCGT run, and what does the top of the net-load curve look like?
     for carrier in ["OCGT", "CCGT"]:
-        idx = g2.index[(g2.carrier == carrier)]
+        idx = g2.index[(g2.carrier == carrier) & g2.active]
         if not len(idx):
             continue
         out = p[idx].sum(axis=1)
         c = g2.loc[idx, "p_nom_opt"].sum()
         on = w[out > 0.01 * c].sum()
-        say(f"\n{carrier} (all units, {c / 1e3:.1f} GW): runs >1% of capacity in {on:.0f} h/yr; "
+        say(f"\n{carrier} (units in service, {c / 1e3:.1f} GW): runs >1% of capacity in {on:.0f} h/yr; "
             f"output above 50% of capacity in {w[out > 0.5 * c].sum():.0f} h/yr; max output {out.max() / 1e3:.1f} GW")
     vre = p[g.index[g.carrier.isin(["onwind", "offwind_floating", "solar"])]].sum(axis=1)
     net = load - vre
@@ -100,5 +108,5 @@ def diagnose(mode):
 
 for mode in ["light", "full"]:
     diagnose(mode)
-(OUT / "least_cost_diagnostics.md").write_text("# Least-cost diagnostics\n" + "\n".join(md))
-print("wrote", OUT / "least_cost_diagnostics.md")
+(OUT / f"{NAME}.md").write_text(f"# Least-cost diagnostics ({NAME})\n" + "\n".join(md))
+print("wrote", OUT / f"{NAME}.md")

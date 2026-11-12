@@ -109,11 +109,14 @@ def grid_pair(net, left, right):
     return fig
 
 
-def capacity_bars(r, title="Least-cost 2050: existing kept (light) + new (solid); dashed = today"):
-    """Per technology group: today's capacity (dashed outline), existing kept (light), new (solid)."""
-    fig, ax = plt.subplots(figsize=(7, 3.8))
+def capacity_bars(r, title="Least-cost 2050: existing kept (light) + new (solid)\n"
+                              "dashed = today; grey outline = today's plants still in service in 2050"):
+    """Per technology group: today's capacity (dashed outline), the part of it not yet past its lifetime
+    (grey outline), existing kept (light), new (solid)."""
+    fig, ax = plt.subplots(figsize=(7, 4.2))
     for i, t in enumerate(GROUPS):
         ax.barh(i, r["existing"][t], color="none", edgecolor="#a3a29b", lw=1, ls="--")
+        ax.barh(i, r["existing"][t] - r["retired_age"][t], color="none", edgecolor="#6b6a64", lw=1.2)
         ax.barh(i, r["kept"][t], color=COLORS[t], alpha=0.35, edgecolor="white", lw=2)
         ax.barh(i, r["new"][t], left=r["kept"][t], color=COLORS[t], edgecolor="white", lw=2)
     ax.set_yticks(range(len(GROUPS)), GROUPS)
