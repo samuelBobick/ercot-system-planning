@@ -4,11 +4,13 @@
     python analysis.py --mode full --build-only           # build PyPSA-USA's network only
     python analysis.py --mode full --stage single --task 3 --ntasks 20     # one worker's share of solves
     python analysis.py --mode full --stage directions --task 3 --ntasks 20
-    python analysis.py --mode full                        # solve whatever isn't cached, save figures and tables
+    python analysis.py --mode full --run-name ptc-on      # solve whatever isn't cached, save figures and tables
 
-Every solve is cached in results/<mode>/ (see model.Study), so workers can split the solves across a
-Slurm array and a final run without --stage only redraws. Figures go to results/<mode>/figures/,
-tables to results/<mode>/tables/ and results/<mode>/report.md.
+Every solve is cached in results/<mode>/cache/ (see model.Study), so workers can split the solves across a
+Slurm array and a final run without --stage only redraws. Each final run writes its own folder,
+results/<mode>/runs/<run-name>/ (default name: the date and time), with figures/, tables/, report.md and
+run_settings.yaml (every setting, the network, and the git commits it used). An existing run folder is
+never overwritten unless you pass --overwrite. results/<mode>/runs/index.md lists all runs.
 
 Run modes:
 - "light" uses PyPSA-USA's time segmentation (30 segments), which merges hours with similar demand
@@ -23,10 +25,13 @@ from pathlib import Path
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
+import subprocess
 import yaml
+from datetime import datetime
 from pypsa.optimization.mga import generate_directions_halton
 
 from pypsa_usa import PyPSAUSA, build_network
+import corrections, model
 from model import Study, group, new_candidates, corridors
 from plots import (COLORS, existing_transfer_gw, grid_pair, capacity_bars, tech_ranges,
                    slack_sweep, corridor_ranges, stacked_builds, corridor_label, near_opt_space)
@@ -145,11 +150,34 @@ def directions(study):
     return generate_directions_halton(list(AXES), N_DIRECTIONS, seed=0).to_dict("records"), scale
 
 
-class Report:
-    """Saves figures and tables to results/<mode>/ and collects the tables in report.md."""
+def git_version(path="."):
+    """Short HEAD hash of the repo at `path`, with '-dirty' if tracked files have uncommitted changes."""
+    try:
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=path, capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=path,
+                               capture_output=True, text=True).stdout.strip()
+        return sha + ("-dirty" if dirty else "")
+    except OSError:
+        return "unknown"
 
-    def __init__(self, out):
+
+def run_settings(mode, usa, run_name):
+    """Everything that defines a run, saved next to its results."""
+    return {"run": run_name, "date": datetime.now().isoformat(timespec="seconds"), "mode": mode,
+            "time_resolution": TIME_OPTS[mode], "transmission": TRANSMISSION, "solver": SOLVER[mode],
+            "main_slack": MAIN_SLACK, "slacks": SLACKS, "focuses": FOCUSES, "n_directions": N_DIRECTIONS,
+            "network": os.path.relpath(usa.path), "corrections": corrections.VERSION,
+            "summary": model.SUMMARY_VERSION, "repo_version": git_version(), "pypsa_usa_version": git_version(PYPSA_USA),
+            "pypsa_usa_settings": PYPSA_USA_SETTINGS}
+
+
+class Report:
+    """Saves figures and tables to one run's folder and collects the tables in report.md."""
+
+    def __init__(self, out, overwrite=False):
         self.out = Path(out)
+        if (self.out / "report.md").exists() and not overwrite:
+            raise SystemExit(f"{self.out} already has a report; pick another --run-name or pass --overwrite")
         (self.out / "figures").mkdir(parents=True, exist_ok=True)
         (self.out / "tables").mkdir(parents=True, exist_ok=True)
         self.md = []
@@ -174,13 +202,31 @@ class Report:
         self.md.append(f"`tables/{name}.csv`\n\n```\n{df.to_string()}\n```\n")
         print(df.to_string())
 
-    def save(self, title):
-        (self.out / "report.md").write_text(f"# {title}\n" + "\n".join(self.md))
+    def save(self, title, settings):
+        header = (f"# {title}\n\nRun `{settings['run']}`, {settings['date']}: {settings['time_resolution']}, "
+                  f"solver {settings['solver']['solver_name']}, main slack {100 * settings['main_slack']:.2g}%, "
+                  f"repo {settings['repo_version']}, PyPSA-USA {settings['pypsa_usa_version']}. "
+                  f"All settings: [run_settings.yaml](run_settings.yaml)\n")
+        (self.out / "report.md").write_text(header + "\n".join(self.md))
+        (self.out / "run_settings.yaml").write_text(yaml.safe_dump(settings, sort_keys=False))
 
 
-def analysis(study, usa, mode):
+def add_to_index(runs_dir, settings, lc):
+    """One line per run in runs/index.md, newest last."""
+    index = runs_dir / "index.md"
+    if not index.exists():
+        index.write_text("# Runs\n\n| run | date | repo | least cost ($bn/yr) | CO2 (Mt/yr) | new transmission (TW-km) |\n"
+                         "|---|---|---|---|---|---|\n")
+    with open(index, "a") as f:
+        f.write(f"| [{settings['run']}]({settings['run']}/report.md) | {settings['date']} | {settings['repo_version']} "
+                f"| {lc['cost']:.2f} | {lc['co2']:.1f} | {lc['tx_twkm']:.2f} |\n")
+
+
+def analysis(study, usa, mode, run_name, overwrite=False):
     net = study.net
-    rep = Report(study.results_dir)
+    runs_dir = Path("results") / mode / "runs"
+    rep = Report(runs_dir / run_name, overwrite)
+    settings = run_settings(mode, usa, run_name)
 
     rep.heading("New-build costs (PyPSA-USA / NREL ATB)")
     rep.table("00_costs", usa.costs_table())
@@ -193,8 +239,12 @@ def analysis(study, usa, mode):
         (lc["tx"], "#2a78d6", f"Least-cost new transmission: {lc['tx'].sum():.1f} GW, {lc['tx_twkm']:.1f} TW-km")))
     rep.fig("01_least_cost_capacity", capacity_bars(lc))
     rep.text(f"Total cost ${lc['cost']:.2f} bn/yr, CO2 {lc['co2']:.1f} Mt/yr")
-    rep.table("01_least_cost_capacity",
-              pd.DataFrame({"today (GW)": lc["existing"], "kept (GW)": lc["kept"], "new (GW)": lc["new"]}).round(1))
+    rep.table("01_least_cost_capacity", pd.DataFrame({
+        "today (GW)": lc["existing"], "retired by age (GW)": lc["retired_age"],
+        "retired economically (GW)": lc["retired_economic"], "kept (GW)": lc["kept"], "new (GW)": lc["new"],
+        "2050 total (GW)": lc["kept"] + lc["new"]}).round(1))
+    rep.text("Retired by age: build year + lifetime falls before 2050, so PyPSA doesn't dispatch the plant. "
+             "Retired economically: still in service, but the model chose not to keep it (saving its fixed O&M).")
 
     # ---------- 2. Technology and transmission ranges ----------
     rep.heading(f"2. Technology and transmission ranges within {100 * MAIN_SLACK:.2g}% of least cost (MGA)")
@@ -247,7 +297,8 @@ def analysis(study, usa, mode):
     pts.to_csv(rep.out / "tables" / "05_near_opt_points.csv")
     rep.table("05_near_opt_space", pd.DataFrame({"least cost": coords(lc), "min": pts.min(), "max": pts.max()}).round(2))
 
-    rep.save(f"ERCOT system planning: {mode} mode ({TIME_OPTS[mode]})")
+    rep.save(f"ERCOT system planning: {mode} mode ({TIME_OPTS[mode]})", settings)
+    add_to_index(runs_dir, settings, lc)
     print(f"\nSaved figures and tables to {rep.out}/")
 
 
@@ -260,6 +311,9 @@ def main():
     p.add_argument("--task-from-array", action="store_true", help="take --task from $SLURM_ARRAY_TASK_ID")
     p.add_argument("--ntasks", type=int, default=1)
     p.add_argument("--cores", type=int, default=4, help="Snakemake cores for the network build")
+    p.add_argument("--run-name", default=datetime.now().strftime("%Y-%m-%d_%H%M"),
+                   help="folder name under results/<mode>/runs/ (default: date and time)")
+    p.add_argument("--overwrite", action="store_true", help="replace an existing run folder's report")
     a = p.parse_args()
     if a.task_from_array:
         a.task = int(os.environ["SLURM_ARRAY_TASK_ID"])
@@ -270,7 +324,7 @@ def main():
     if a.build_only:
         return
     usa = PyPSAUSA(PYPSA_USA, path)
-    study = Study(usa, SOLVER[a.mode], Path("results") / a.mode)
+    study = Study(usa, SOLVER[a.mode], Path("results") / a.mode / "cache")
 
     if a.stage == "single":
         study.run()
@@ -283,7 +337,7 @@ def main():
             print("solving direction", d, flush=True)
             study.run_direction(AXES, d, scale, MAIN_SLACK)
     else:
-        analysis(study, usa, a.mode)
+        analysis(study, usa, a.mode, a.run_name, a.overwrite)
 
 
 if __name__ == "__main__":

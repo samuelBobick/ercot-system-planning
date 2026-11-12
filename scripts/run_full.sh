@@ -5,12 +5,14 @@
 #   3. render:     analysis.py with everything cached: figures, tables and report.md in results/full/
 # Every solve is cached, so rerunning this after a failure only redoes what's missing.
 #
-#   bash scripts/run_full.sh [N_SINGLE] [N_DIRECTIONS] [TIME_PER_TASK]
+#   RUN_NAME=my-run bash scripts/run_full.sh [N_SINGLE] [N_DIRECTIONS] [TIME_PER_TASK]
+# Figures and tables go to results/full/runs/$RUN_NAME/ (default: date and time); earlier runs are kept.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 N1=${1:-13}            # 76 single runs -> about 6 per task (~4 min per Gurobi solve, plus least cost once)
 N2=${2:-12}            # 60 directions  -> 5 per task
 T=${3:-4:00:00}
+RUN_NAME=${RUN_NAME:-$(date +%Y-%m-%d_%H%M)}
 MAXPAR=12              # concurrent tasks: each holds a token from Stanford's shared Gurobi license server
 # serc only: arrays requesting "ramr,serc" sat in BadConstraints
 COMMON=(--partition=serc --cpus-per-task=8 --mem=48G --output=logs/%x-%A_%a.out)
@@ -23,5 +25,5 @@ j2=$(sbatch --parsable "${COMMON[@]}" --job-name=ercot-dirs --time=$T --array=0-
      $STAGE --stage directions --task-from-array --ntasks $N2)
 j3=$(sbatch --parsable --partition=serc --cpus-per-task=2 --mem=32G --output=logs/%x-%j.out \
      --job-name=ercot-render --time=2:00:00 --dependency=afterok:$j2 \
-     $STAGE)
-echo "single: $j1  directions: $j2  render: $j3"
+     $STAGE --run-name "$RUN_NAME")
+echo "single: $j1  directions: $j2  render: $j3  ->  results/full/runs/$RUN_NAME/"

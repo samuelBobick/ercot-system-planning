@@ -15,6 +15,8 @@ from linopy import LinearExpression
 
 import corrections
 
+SUMMARY_VERSION = "active-assets-v1"   # part of the result-cache key: bump when summarize() changes
+
 # Technology groups for summaries and charts (fixed order). Labels only; the model keeps PyPSA-USA carriers.
 GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT",
          **{f"{h}hr_battery_storage": "battery" for h in (2, 4, 6, 8, 10)}, "battery": "battery", "solar": "solar", "nuclear": "nuclear",
@@ -44,15 +46,24 @@ def co2_intensity(n):
 
 
 def summarize(n):
-    """Cost, capacity, transmission and CO2 of a solved network."""
+    """Cost, capacity, transmission and CO2 of a solved network.
+
+    Capacity is split by what happens to today's plants in the model year: retired by age (build year +
+    lifetime falls before it, so PyPSA doesn't dispatch them), retired economically (in service, but the
+    model chose not to keep them), or kept. Only plants in service in the model year count as kept or new.
+    """
     g, s, l = n.generators, n.storage_units, n.links
 
     def by_group(df, col):
         return (df[col].groupby(df.carrier.map(group)).sum() / 1e3).reindex(GROUPS, fill_value=0)
 
+    period = n.investment_periods[-1] if len(n.investment_periods) else None
     gs = pd.concat([g[["carrier", "p_nom", "p_nom_opt"]], s[["carrier", "p_nom", "p_nom_opt"]]])
-    gs["new"] = (gs.p_nom_opt - gs.p_nom).clip(lower=0)
-    gs["kept"] = gs[["p_nom_opt", "p_nom"]].min(axis=1)
+    gs["active"] = pd.concat([n.components[c].get_active_assets(period) for c in ("Generator", "StorageUnit")])
+    gs["new"] = (gs.p_nom_opt - gs.p_nom).clip(lower=0).where(gs.active, 0)
+    gs["kept"] = gs[["p_nom_opt", "p_nom"]].min(axis=1).where(gs.active, 0)
+    gs["retired_age"] = gs.p_nom.where(~gs.active, 0)
+    gs["retired_economic"] = (gs.p_nom - gs.p_nom_opt).clip(lower=0).where(gs.active, 0)
     k = corridors(n)
     fwd = l.loc[k + "_fwd"]
     tx = pd.Series(((fwd.p_nom_opt - fwd.p_nom).clip(lower=0) / 1e3).values, index=k)
@@ -61,8 +72,10 @@ def summarize(n):
     return dict(
         cost=float(np.sum(cost)) / 1e9,                                   # $bn/yr
         new=by_group(gs, "new"),                                          # GW new, by group
-        kept=by_group(gs, "kept"),                                        # GW existing kept
+        kept=by_group(gs, "kept"),                                        # GW existing kept (in service)
         existing=by_group(gs, "p_nom"),                                   # GW existing today
+        retired_age=by_group(gs, "retired_age"),                          # GW past build year + lifetime
+        retired_economic=by_group(gs, "retired_economic"),                # GW in service but not kept
         new_by_carrier=gs.groupby("carrier").new.sum() / 1e3,             # GW new, by PyPSA-USA carrier
         tx=tx,                                                            # GW new per corridor
         tx_twkm=float((tx * fwd.length.values).sum() / 1e3),              # TW-km new
@@ -98,9 +111,12 @@ class Study:
         self.results_dir = Path(results_dir)
         self.results_dir.mkdir(parents=True, exist_ok=True)
         self.net = usa.raw_network()                    # unsolved network, for maps and candidate lists
-        # cache resets if the network is rebuilt, corrections.py changes, or the summary groups change
+        # cache resets if the network is rebuilt, corrections.py changes, or the summary groups or format change
+        # ... or the solver or its options change
         groups = hashlib.md5(repr((sorted(GROUP.items()), GROUPS)).encode()).hexdigest()[:8]
-        self._stamp = f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}-{groups}"
+        solver_id = hashlib.md5(repr(sorted(solver.items())).encode()).hexdigest()[:8]
+        self._stamp = (f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}-{groups}"
+                       f"-{SUMMARY_VERSION}-{solver_id}")
         self._base, self._mem = {}, {}
 
     def base(self, expansion=True):

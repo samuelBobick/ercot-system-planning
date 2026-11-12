@@ -9,4 +9,4 @@
 cd /home/groups/ramr/sbobick/ercot-system-planning
 source scripts/ipopt_env.sh       # the light-mode network build may run PyPSA-USA's cluster step
 ml math gurobi/11.0.2
-pypsa-usa/.venv/bin/python scripts/diagnose_least_cost.py
+pypsa-usa/.venv/bin/python scripts/diagnose_least_cost.py "$@"

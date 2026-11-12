@@ -52,12 +52,27 @@ cd pypsa-usa/workflow
 
 ### Full mode on Sherlock
 
-`analysis.py` is the script version of the notebook (same settings and sections). It saves figures, tables and `report.md` to `results/<mode>/`. Full mode solves with Gurobi through Sherlock's site license (`ml math gurobi/11.0.2`), because HiGHS takes over 2.5 hours per full-mode solve. Gurobi takes about 4 minutes.
+`analysis.py` is the script version of the notebook (same settings and sections). Full mode solves with Gurobi through Sherlock's site license (`ml math gurobi/11.0.2`), because HiGHS takes over 2.5 hours per full-mode solve. Gurobi takes about 4 minutes.
 
 ```bash
 sbatch scripts/setup_and_build.sbatch   # uv env (needs gcc/12), ipopt (scripts/ipopt_env.sh), full-mode network
-bash scripts/run_full.sh                # Slurm arrays: single-target MGA -> directions -> figures (about 2 h)
+RUN_NAME=my-run bash scripts/run_full.sh   # Slurm arrays: single-target MGA -> directions -> figures (about 2 h)
 ```
+
+### Where results go
+
+Each run gets its own folder, so different runs never overwrite each other:
+
+```
+results/<mode>/
+  runs/index.md                   one line per run: date, repo version, cost, CO2, transmission
+  runs/<run-name>/report.md       every table, with the figures inline
+  runs/<run-name>/run_settings.yaml   every setting, the network, corrections and code versions used
+  runs/<run-name>/figures/, tables/
+  cache/                          one .pkl per solve, shared by all runs (not committed)
+```
+
+The run name is `--run-name` (`RUN_NAME=` for `run_full.sh`); it defaults to the date and time. `analysis.py` refuses to reuse a run folder unless you pass `--overwrite`. A solve's cache key covers the network file, `corrections.VERSION`, the summary format (`model.SUMMARY_VERSION`), the solver and its options, and the MGA target and slack. So a new run reuses only solves that would come out identical, and redraws in about a minute if nothing changed.
 
 PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in `pypsa-usa/workflow/` link to `$SCRATCH/ercot-system-planning/pypsa-usa-workflow/`. Everything there can be downloaded or rebuilt again.
 
@@ -76,4 +91,4 @@ PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in
 | `pypsa-usa/` | The PyPSA-USA clone, with its data and its uv environment (not committed) |
 | `data/` | Map outlines of Texas and the 8 zones |
 | `scripts/export_pypsa_usa.py` | Regenerates the map outlines from PyPSA-USA |
-| `results/` | Saved model runs (safe to delete) |
+| `results/` | Runs (`results/<mode>/runs/`, committed) and the solve cache (`results/<mode>/cache/`, safe to delete) |
