@@ -15,7 +15,7 @@ from linopy import LinearExpression
 
 import corrections
 
-SUMMARY_VERSION = "active-assets-v1"   # part of the result-cache key: bump when summarize() changes
+SUMMARY_VERSION = "active-assets-v1+sunk-tx-v1"   # part of the result-cache key: bump when summarize() changes
 
 # Technology groups for summaries and charts (fixed order). Labels only; the model keeps PyPSA-USA carriers.
 GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT",
@@ -70,7 +70,7 @@ def summarize(n):
     w = n.snapshot_weightings.generators
     cost = n.statistics.capex().sum() + n.statistics.opex().sum()
     return dict(
-        cost=float(np.sum(cost)) / 1e9,                                   # $bn/yr
+        cost=(float(np.sum(cost)) - corrections.sunk_cost(n)) / 1e9,     # $bn/yr, excl. sunk transmission
         new=by_group(gs, "new"),                                          # GW new, by group
         kept=by_group(gs, "kept"),                                        # GW existing kept (in service)
         existing=by_group(gs, "p_nom"),                                   # GW existing today
@@ -129,8 +129,9 @@ class Study:
                                       **self.solver)
             assert status == "ok", (status, cond)
             n.model.solver_model = None                  # allows copying the solved network
-            # total system cost = objective + costs outside the model (non-extendable assets); kept for the MGA budget
-            n.total_cost = float(np.sum(n.statistics.capex().sum() + n.statistics.opex().sum()))
+            # total system cost = objective + costs outside the model (non-extendable assets), minus the sunk
+            # construction cost of existing transmission (see corrections.price_transmission); kept for the MGA budget
+            n.total_cost = float(np.sum(n.statistics.capex().sum() + n.statistics.opex().sum())) - corrections.sunk_cost(n)
             n.fixed_cost = n.total_cost - n.objective
             self._base[expansion] = n
         return self._base[expansion]
