@@ -3,3 +3,4 @@
 | run | date | repo | least cost ($bn/yr) | CO2 (Mt/yr) | new transmission (TW-km) |
 |---|---|---|---|---|---|
 | [2026-11-12_p48-gas-fix](2026-11-12_p48-gas-fix/report.md) | 2026-11-12T11:47:06 | 7617b09 | 12.41 | 53.7 | 1.23 |
+| [2026-11-13_tx-cost](2026-11-13_tx-cost/report.md) | 2026-11-13T18:50:11 | 050fcb9 | 11.44 | 56.2 | 0.00 |
