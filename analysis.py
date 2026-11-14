@@ -151,11 +151,12 @@ def directions(study):
 
 
 def git_version(path="."):
-    """Short HEAD hash of the repo at `path`, with '-dirty' if tracked files have uncommitted changes."""
+    """Short HEAD hash of the repo at `path`, with '-dirty' if tracked files outside results/ have uncommitted changes."""
     try:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=path, capture_output=True, text=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=path,
-                               capture_output=True, text=True).stdout.strip()
+        status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=path,
+                                capture_output=True, text=True).stdout.splitlines()
+        dirty = [l for l in status if not l[3:].startswith("results/")]     # run outputs don't count
         return sha + ("-dirty" if dirty else "")
     except OSError:
         return "unknown"
