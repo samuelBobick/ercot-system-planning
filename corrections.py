@@ -34,6 +34,23 @@ We price p48's gas like North / DFW (p63), the ERCOT zone it connects to with th
 p63 rather than West (p60) because West's CCGT price ($5.4/MWh) is itself unusually low. Only gas
 carriers with a $0 marginal cost in p48 and a positive one in p63 are changed; if PyPSA-USA fixes this
 upstream, nothing is changed.
+
+Transmission costs (all corridors)
+----------------------------------
+PyPSA-USA charges each corridor link its annualized *construction* cost on its whole capacity, so
+today's grid pays to be rebuilt every year (~$1.9 bn/yr), while existing plants pay only fixed O&M. It
+also has no O&M term for transmission. We treat lines the way plants are treated, and raise build costs:
+  - capital cost: each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations;
+    recovered from PyPSA-USA's capital_cost / annuity(60 yr, 4.4%)) times TX_CAPEX_MULTIPLIER (1.5).
+    Corridors span $1,444-2,423/MW-km before scaling, $2,170-3,630 (median ~$3,320) after.
+  - fixed O&M: TX_FOM (1.5%) of that capital cost per year, on all capacity, existing and new -- the
+    value ReEDS uses for all transmission and the Danish Energy Agency's (PyPSA technology-data).
+  - new capacity pays (annuity + O&M) x capital cost per MW-yr; existing capacity pays O&M only.
+PyPSA charges one capital_cost on a link's whole p_nom_opt, so links are priced at (annuity + O&M) and
+the construction part of the existing capacity -- annuity x capital cost x p_nom, a constant, since
+existing capacity can't be removed -- is stored per link as `sunk_capital_cost` and subtracted from the
+total system cost (and so from the MGA budget) in model.py. This is equivalent to splitting every
+corridor into a sunk existing part and an expandable new part. Applies to our Panhandle corridors too.
 """
 from pathlib import Path
 
@@ -44,8 +61,11 @@ import pypsa
 PANHANDLE = "p48"
 GAS_PRICE_ZONE = "p63"                 # North / DFW: where p48's gas prices come from
 GAS_CARRIERS = ["CCGT", "OCGT"]
+TX_CAPEX_MULTIPLIER = 1.5              # on ReEDS corridor capital costs (high transmission-cost case)
+TX_FOM = 0.015                         # transmission fixed O&M, fraction of capital cost per year (ReEDS, DEA)
+TX_ANNUITY = (60, 0.044)               # PyPSA-USA's transmission recovery period and WACC (cluster_network.add_itls)
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1+p48-gas-price-v1"     # part of the result-cache key: bump when this file changes results
+VERSION = "panhandle-corridors-v1+p48-gas-price-v1+tx-cost-1.5x-fom1.5-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -127,8 +147,35 @@ def price_panhandle_gas(n):
     return pd.DataFrame(rows)
 
 
+def price_transmission(n):
+    """Reprice corridor links (in place): new capacity pays construction + O&M, existing capacity O&M only.
+    Returns a table of overnight capital cost per corridor."""
+    from _helpers import calculate_annuity                             # PyPSA-USA's (on sys.path via PyPSAUSA)
+
+    if "sunk_capital_cost" in n.links:                                  # already applied
+        return pd.DataFrame()
+    links = n.links.index[n.links.index.str.endswith(("_fwd", "_rev"))]
+    annuity = calculate_annuity(*TX_ANNUITY)
+    # PyPSA-USA: capital_cost = annuity * overnight $/MW / 2 per direction (the /2 splits it over fwd and rev)
+    capex = n.links.loc[links, "capital_cost"] / annuity * TX_CAPEX_MULTIPLIER    # overnight $/MW, per direction
+    n.links["sunk_capital_cost"] = 0.0
+    n.links.loc[links, "capital_cost"] = (annuity + TX_FOM) * capex
+    n.links.loc[links, "sunk_capital_cost"] = annuity * capex              # per MW of existing capacity
+    fwd = links[links.str.endswith("_fwd")]
+    return pd.DataFrame({"length (km)": n.links.loc[fwd, "length"],
+                         "overnight ($/MW-km)": 2 * capex[fwd] / n.links.loc[fwd, "length"]})
+
+
+def sunk_cost(n):
+    """$/yr of construction cost on existing transmission that price_transmission() treats as sunk."""
+    if "sunk_capital_cost" not in n.links:
+        return 0.0
+    return float((n.links.sunk_capital_cost.fillna(0) * n.links.p_nom).sum())
+
+
 def apply(n, workflow, network_path):
     """All our corrections, in order."""
     add_panhandle_corridors(n, workflow, network_path)
     price_panhandle_gas(n)
+    price_transmission(n)
     return n
