@@ -33,7 +33,7 @@ from pypsa.optimization.mga import generate_directions_halton
 from pypsa_usa import PyPSAUSA, build_network
 import corrections, model
 from model import Study, group, new_candidates, corridors
-from plots import (COLORS, existing_transfer_gw, grid_pair, capacity_bars, tech_ranges,
+from plots import (COLORS, existing_transfer_gw, grid_pair, capacity_bars, tech_ranges, zone_builds, label,
                    slack_sweep, corridor_ranges, stacked_builds, corridor_label, near_opt_space)
 
 logging.disable(logging.WARNING); warnings.filterwarnings("ignore")
@@ -247,6 +247,9 @@ def analysis(study, usa, mode, run_name, overwrite=False):
         "2050 total (GW)": lc["kept"] + lc["new"]}).round(1))
     rep.text("Retired by age: build year + lifetime falls before 2050, so PyPSA doesn't dispatch the plant. "
              "Retired economically: still in service, but the model chose not to keep it (saving its fixed O&M).")
+    rep.fig("01_least_cost_zone_builds", zone_builds(lc["new_by_zone"]))
+    zones = lc["new_by_zone"].loc[:, lc["new_by_zone"].sum() > 0.05].rename(index=label)
+    rep.table("01_least_cost_zone_builds", zones.assign(total=zones.sum(axis=1)).round(2))
 
     # ---------- 2. Technology and transmission ranges ----------
     rep.heading(f"2. Technology and transmission ranges within {100 * MAIN_SLACK:.2g}% of least cost (MGA)")

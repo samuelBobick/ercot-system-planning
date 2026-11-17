@@ -15,7 +15,7 @@ from linopy import LinearExpression
 
 import corrections
 
-SUMMARY_VERSION = "active-assets-v1+sunk-tx-v1"   # part of the result-cache key: bump when summarize() changes
+SUMMARY_VERSION = "active-assets-v1+sunk-tx-v1+zone-builds-v1"   # part of the result-cache key: bump when summarize() changes
 
 # Technology groups for summaries and charts (fixed order). Labels only; the model keeps PyPSA-USA carriers.
 GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT",
@@ -58,7 +58,7 @@ def summarize(n):
         return (df[col].groupby(df.carrier.map(group)).sum() / 1e3).reindex(GROUPS, fill_value=0)
 
     period = n.investment_periods[-1] if len(n.investment_periods) else None
-    gs = pd.concat([g[["carrier", "p_nom", "p_nom_opt"]], s[["carrier", "p_nom", "p_nom_opt"]]])
+    gs = pd.concat([g[["carrier", "bus", "p_nom", "p_nom_opt"]], s[["carrier", "bus", "p_nom", "p_nom_opt"]]])
     gs["active"] = pd.concat([n.components[c].get_active_assets(period) for c in ("Generator", "StorageUnit")])
     gs["new"] = (gs.p_nom_opt - gs.p_nom).clip(lower=0).where(gs.active, 0)
     gs["kept"] = gs[["p_nom_opt", "p_nom"]].min(axis=1).where(gs.active, 0)
@@ -77,6 +77,8 @@ def summarize(n):
         retired_age=by_group(gs, "retired_age"),                          # GW past build year + lifetime
         retired_economic=by_group(gs, "retired_economic"),                # GW in service but not kept
         new_by_carrier=gs.groupby("carrier").new.sum() / 1e3,             # GW new, by PyPSA-USA carrier
+        new_by_zone=(gs.pivot_table(index="bus", columns=gs.carrier.map(group), values="new", aggfunc="sum")
+                     .reindex(columns=GROUPS, fill_value=0).fillna(0) / 1e3),   # GW new, zone x group
         tx=tx,                                                            # GW new per corridor
         tx_twkm=float((tx * fwd.length.values).sum() / 1e3),              # TW-km new
         co2=float((n.generators_t.p.mul(w, axis=0) * co2_intensity(n)).sum().sum() / 1e6),  # Mt/yr

@@ -14,7 +14,12 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
 `corrections.py` holds the only changes this repo makes to PyPSA-USA's network:
 
 - **Panhandle corridors.** ERCOT's Panhandle substations sit in ReEDS zone p48, which ReEDS treats as SPP. ReEDS therefore has no p48 to ERCOT transfer limit, and PyPSA-USA leaves the zone as an island with about 4 GW of wind. We add links from p48 to p60 (1.5 GW) and p63 (3.4 GW). Their capacity is PyPSA-USA's own physical line ratings times its `s_max_pu` (0.7). Their length and build cost come from the ReEDS cost file PyPSA-USA already uses.
-- **Panhandle gas prices.** PyPSA-USA gives every CCGT and OCGT in p48 a marginal cost of $0/MWh. This covers existing units and new-build candidates. It's because p48 is the one zone tagged as SPP, so PyPSA-USA's regional fuel-price lookup misses it. Every other zone pays $13–46/MWh. Once the corridors above connect p48, the model builds about 37 GW of "free" OCGT there, runs it nearly all year, and curtails West Texas wind. We price p48's gas like North/DFW (p63): we take p63's cost per MWh of fuel burned (marginal cost × efficiency) for the same carrier and vintage, then divide it by each p48 unit's efficiency. That gives CCGT about $26/MWh and OCGT about $43/MWh. We use p63 rather than West (p60) because West's CCGT price ($5.4/MWh) is itself unusually low.
+- **Gas running costs (all zones).** PyPSA-USA's gas running costs don't follow from its own fuel prices. Every gas plant has an EIA gas price stored (about $3.1–3.3/MMBtu in every zone), and gas price × 3.412 ÷ efficiency + variable O&M reproduces its CCGT cost in North, Central, South and Houston. But three things don't match:
+  - **Panhandle (p48):** $0/MWh, because it's the one zone tagged as SPP. Once the corridors above connect it, the model builds about 37 GW of "free" OCGT there.
+  - **West (p60) and Far West (p62):** CCGT at $5.4 and $13.5/MWh, equivalent to gas at about $0.5 and $1.9/MMBtu. That made the model build all its new CCGT in West.
+  - **OCGT:** $19–46/MWh, versus $46–50 from the same formula, in every zone.
+
+  We set every CCGT and OCGT, existing and new, to that formula using PyPSA-USA's own fields. New plants use their zone's existing gas price and variable O&M. Result: CCGT about $25–26/MWh and OCGT about $46–50/MWh everywhere. Coal shows a smaller mismatch (about $4–8/MWh low) and is left as is.
 - **Transmission costs.** PyPSA-USA charges every corridor its yearly construction payment on its *whole* capacity. So today's grid pays to be rebuilt every year, about $1.9 bn/yr, while existing plants pay only fixed O&M. PyPSA-USA also has no O&M cost for transmission. We treat lines like plants, and use a high-cost case for new lines:
   - **Capital cost:** each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) × 1.5. That's $2,170–3,630/MW-km, median about $3,320. Before scaling it was $1,444–2,423, median $2,212.
   - **Fixed O&M:** 1.5% of capital cost per year. This is the value [ReEDS](https://reeds-model.github.io/ReEDS/model_documentation.html) uses for all transmission and the Danish Energy Agency value in [PyPSA technology-data](https://github.com/PyPSA/technology-data/blob/master/inputs/manual_input.csv).
@@ -95,7 +100,7 @@ PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
 | `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
-| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas prices, transmission costs, storage/geothermal tax credit, battery lifetime) |
+| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas running costs, transmission costs, storage/geothermal tax credit, battery lifetime) |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |
