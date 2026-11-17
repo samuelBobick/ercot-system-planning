@@ -23,6 +23,10 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
   - **Investment only:** PyPSA-USA's `itc_modifier` would cut a plant's whole yearly cost, fixed O&M included, so we keep it at 0. Instead `corrections.py` cuts only the investment part, after PyPSA-USA's 10% monetization cost.
   - **Effect:** new-battery costs fall about 21% and EGS about 24.5% (not the full 27%).
   - **Settings:** `ITC_RATE`, `ITC_STORAGE` and `ITC_GENERATORS`.
+- **Battery lifetime.** New batteries already have a 20-year lifetime (ATB). But PyPSA-USA gives today's batteries no build year and an infinite lifetime, so they never retire. We give existing batteries a 20-year life too.
+  - **Build year:** PyPSA-USA merges plants by zone, so we use the latest in-service year of any Texas battery in its plant data. That's 2028; they were built 2010–2026, with proposed ones through 2028.
+  - **Effect:** all of today's ~25.6 GW retires by 2048, before the 2050 model year.
+  - **Setting:** `BATTERY_LIFETIME`.
 
 ## Setup
 
@@ -91,7 +95,7 @@ PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
 | `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
-| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas prices, transmission costs, storage/geothermal tax credit) |
+| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas prices, transmission costs, storage/geothermal tax credit, battery lifetime) |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |
