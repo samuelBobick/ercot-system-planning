@@ -81,6 +81,24 @@ def range_bars(ax, lo, hi, point, labels, colors, lw=10, ms=8):
     style(ax)
 
 
+def zone_builds(new_by_zone, title="Least-cost 2050: new capacity by zone"):
+    """Stacked new-capacity bars, one row per zone (DataFrame: zones x technology groups, GW)."""
+    df = new_by_zone.loc[:, new_by_zone.sum() > 0.05].rename(index=label)
+    df = df.loc[df.sum(axis=1).sort_values(ascending=False).index]
+    fig, ax = plt.subplots(figsize=(8, 0.45 * len(df) + 1.2))
+    if df.empty:
+        ax.text(0.5, 0.5, "No new capacity", ha="center", va="center", transform=ax.transAxes)
+    else:
+        df.plot.barh(stacked=True, color=COLORS, ax=ax, width=0.7, edgecolor="white", lw=2)
+        ax.legend(frameon=False, bbox_to_anchor=(1, 1))
+    ax.invert_yaxis()
+    ax.set_xlabel("New capacity (GW)")
+    ax.set_ylabel("")
+    ax.set_title(title)
+    style(ax)
+    return fig
+
+
 def stacked_builds(cases, title, height):
     """Stacked new-capacity bars, one row per case (DataFrame: cases x technology groups, GW)."""
     cases = cases.loc[:, cases.sum() > 0.05]
