@@ -1,0 +1,93 @@
+run: 2026-11-17_gas-fix
+date: '2026-11-17T14:07:03'
+mode: light
+time_resolution: REM-30seg
+transmission: vopt
+solver:
+  solver_name: highs
+  log_to_console: false
+main_slack: 0.01
+slacks:
+- 0.0001
+- 0.001
+- 0.0025
+- 0.005
+- 0.01
+focuses:
+- transmission
+- battery
+- EGS
+n_directions: 60
+network: ../../../../../scratch/users/sbobick/ercot-system-planning/pypsa-usa-workflow/resources/ercot/networks/texas/elec_s75_c8_ec_lvopt_REM-30seg.nc
+corrections: panhandle-corridors-v1+gas-mc-from-fuel-cost-v1+tx-cost-1.5x-fom1.5-v1+itc30-storage-egs-v1+battery-life20-v1
+summary: active-assets-v1+sunk-tx-v1+zone-builds-v1
+repo_version: a79381a
+pypsa_usa_version: 3d67e20
+pypsa_usa_settings:
+  scenario:
+    interconnect:
+    - texas
+    planning_horizons:
+    - 2050
+    clusters:
+    - 8
+  electricity:
+    demand:
+      profile: efs
+      scenario:
+        efs_case: reference
+        efs_speed: moderate
+    retirement: economic
+    honor_planned_retirements: true
+    extendable_carriers:
+      Generator:
+      - solar
+      - onwind
+      - offwind_floating
+      - OCGT
+      - CCGT
+      - CCGT-95CCS
+      - coal
+      - nuclear
+      - hydrogen_ct
+      - SMR
+      - EGS
+      StorageUnit:
+      - 2hr_battery_storage
+      - 4hr_battery_storage
+      - 6hr_battery_storage
+      - 8hr_battery_storage
+      - 10hr_battery_storage
+  renewable_scenarios:
+  - rcp85cooler
+  costs:
+    atb:
+      scenario: Moderate
+      model_case: Market
+    aeo:
+      scenario: reference
+    social_discount_rate: 0.02
+    ptc_modifier:
+      onwind: 0
+      biomass: 0
+    itc_modifier:
+      solar: 0
+      offwind: 0
+      offwind_floating: 0
+      EGS: 0
+      geothermal: 0
+      SMR: 0
+      nuclear: 0
+      hydro: 0
+      2hr_battery_storage: 0
+      4hr_battery_storage: 0
+      6hr_battery_storage: 0
+      8hr_battery_storage: 0
+      10hr_battery_storage: 0
+      8hr_PHS: 0
+      10hr_PHS: 0
+      12hr_PHS: 0
+  lines:
+    max_extension: 20000
+  links:
+    max_extension: 20000
