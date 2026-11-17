@@ -93,6 +93,7 @@ def zone_builds(new_by_zone, title="Least-cost 2050: new capacity by zone"):
         ax.legend(frameon=False, bbox_to_anchor=(1, 1))
     ax.invert_yaxis()
     ax.set_xlabel("New capacity (GW)")
+    ax.set_xlim(left=0)
     ax.set_ylabel("")
     ax.set_title(title)
     style(ax)

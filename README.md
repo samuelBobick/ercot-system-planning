@@ -32,6 +32,10 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
   - **Build year:** PyPSA-USA merges plants by zone, so we use the latest in-service year of any Texas battery in its plant data. That's 2028; they were built 2010–2026, with proposed ones through 2028.
   - **Effect:** all of today's ~25.6 GW retires by 2048, before the 2050 model year.
   - **Setting:** `BATTERY_LIFETIME`.
+- **EGS availability.** PyPSA-USA's EGS data gives hourly availability for 2030, 2040 and 2050, averaging 0.84, 0.79 and 0.27, with a deep summer dip by 2050. A plant built in 2050 got the 2050 profile: about a third of a new plant's output, most likely a plant whose reservoir has already cooled.
+  - **Fix:** new EGS gets the 2030 profile, a fresh plant (average 0.84), moved to the 2050 calendar.
+  - **Accuracy:** in full mode the method reproduces PyPSA-USA's own 2050 profile exactly. Light mode averages within each of its 30 time steps, a close approximation.
+  - **Setting:** `EGS_PROFILE_YEAR`.
 
 ## Setup
 
@@ -100,7 +104,7 @@ PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
 | `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
-| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas running costs, transmission costs, storage/geothermal tax credit, battery lifetime) |
+| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas running costs, transmission costs, storage/geothermal tax credit, battery lifetime, EGS availability) |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |
