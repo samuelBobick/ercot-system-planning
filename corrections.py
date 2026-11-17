@@ -73,6 +73,16 @@ BATTERY_LIFETIME (20-year) life too. PyPSA-USA aggregates them into one unit per
 years are lost; we use the latest in-service year of any Texas battery in PyPSA-USA's plant data (built
 2010-2026, proposed through 2028), i.e. the longest any of them could last. With 20 years every one of
 them retires by 2048, so none is in service in the 2050 model year.
+
+EGS availability (fresh-plant profile)
+--------------------------------------
+PyPSA-USA's EGS supply curve gives hourly capacity factors for 2030, 2040 and 2050, averaging 0.84, 0.79 and
+0.27, with a deep summer dip by 2050. A 2050 build gets the 2050 profile, i.e. about a third of a new plant's
+output -- most likely the output of a plant built earlier, after its reservoir has cooled. We give new EGS
+the EGS_PROFILE_YEAR (2030) profile instead, the first year in the data, with its calendar moved to the model
+year and averaged over each snapshot. Full mode (3-hour steps): this exact method reproduces PyPSA-USA's own
+2050 profile to within 0.0005. Light mode (30 tsam segments) uses the same plain average per segment, which
+differs from tsam's representation by up to 0.18 in a segment; light mode is a preview.
 """
 from pathlib import Path
 
@@ -91,8 +101,9 @@ ITC_MONETIZATION = 0.10                # share of the credit lost to monetizatio
 ITC_STORAGE = [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)]
 ITC_GENERATORS = ["EGS"]
 BATTERY_LIFETIME = 20                  # years, existing batteries (new ones already have 20 in PyPSA-USA)
+EGS_PROFILE_YEAR = 2030                # EGS supply-curve year whose profile new EGS gets (fresh reservoir)
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1+gas-mc-from-fuel-cost-v1+tx-cost-1.5x-fom1.5-v1+itc30-storage-egs-v1+battery-life20-v1"     # part of the result-cache key: bump when this file changes results
+VERSION = "panhandle-corridors-v1+gas-mc-from-fuel-cost-v1+tx-cost-1.5x-fom1.5-v1+itc30-storage-egs-v1+battery-life20-v1+egs-profile2030-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -262,6 +273,44 @@ def age_existing_batteries(n, workflow):
     return pd.DataFrame({"p_nom": s.loc[existing, "p_nom"], "build_year": latest, "lifetime": BATTERY_LIFETIME})
 
 
+def egs_profile(n, workflow, year):
+    """p_max_pu of every EGS generator from PyPSA-USA's EGS profile for `year`: calendar moved to the model
+    year, averaged over each snapshot's duration."""
+    import re
+    import xarray as xr
+
+    meta = n.meta
+    run, interconnect, simpl = meta["run"]["name"], meta["wildcards"]["interconnect"], meta["wildcards"]["simpl"]
+    prof = xr.open_dataset(workflow / "resources" / run / "profiles" / interconnect
+                           / f"profile_EGS_s{simpl}.nc").capacity_factor
+    egs = n.generators.index[n.generators.carrier == "EGS"]
+    sn = n.snapshots.get_level_values(-1)
+    hours = n.snapshot_weightings.generators.values.astype(int)
+    out = {}
+    for i in egs:
+        sub, quality = i.split(" EGS")[0], int(re.search(r"Q(\d+)", i).group(1))
+        x = prof.sel(sub_id=sub, Quality=quality, year=float(year)).to_series()
+        x = x[x.index.year == year]
+        x.index = x.index.map(lambda t: t.replace(year=sn[0].year))
+        cum = np.concatenate([[0.0], np.cumsum(x.values)])
+        pos = x.index.get_indexer(sn)
+        assert (pos >= 0).all(), "snapshots outside the EGS profile"
+        out[i] = (cum[pos + hours] - cum[pos]) / hours
+    return pd.DataFrame(out, index=n.snapshots)
+
+
+def fresh_egs_profile(n, workflow):
+    """Give new EGS the EGS_PROFILE_YEAR profile (in place). Returns mean p_max_pu before and after."""
+    egs = n.generators.index[n.generators.carrier == "EGS"]
+    if egs.empty or n.meta.get("_egs_profile_year") == EGS_PROFILE_YEAR:
+        return pd.DataFrame()
+    before = n.generators_t.p_max_pu[egs].mean()
+    new = egs_profile(n, workflow, EGS_PROFILE_YEAR)
+    n.generators_t.p_max_pu.loc[:, egs] = new.values
+    n.meta["_egs_profile_year"] = EGS_PROFILE_YEAR
+    return pd.DataFrame({"before": before, "after": new.mean()})
+
+
 def apply(n, workflow, network_path):
     """All our corrections, in order."""
     add_panhandle_corridors(n, workflow, network_path)
@@ -269,4 +318,5 @@ def apply(n, workflow, network_path):
     price_transmission(n)
     apply_storage_geothermal_itc(n, Path(workflow))
     age_existing_batteries(n, Path(workflow))
+    fresh_egs_profile(n, Path(workflow))
     return n
