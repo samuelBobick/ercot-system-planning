@@ -51,6 +51,21 @@ the construction part of the existing capacity -- annuity x capital cost x p_nom
 existing capacity can't be removed -- is stored per link as `sunk_capital_cost` and subtracted from the
 total system cost (and so from the MGA budget) in model.py. This is equivalent to splitting every
 corridor into a sunk existing part and an expandable new part. Applies to our Panhandle corridors too.
+
+Storage and geothermal investment tax credit (post-OBBBA, kept indefinitely)
+---------------------------------------------------------------------------
+The One Big Beautiful Bill Act (2025) kept the IRA's tech-neutral credits (sec. 45Y/48E) for energy
+storage and geothermal, but phases them out for projects that begin construction after 2033 (75% in 2034,
+50% in 2035, 0% from 2036). Wind and solar lose them for projects begun after July 4, 2026. Our single 2050
+build year would get nothing under the law as written, so this is a counterfactual policy case: the 30%
+base sec. 48E ITC (prevailing-wage rules met, no bonus adders) kept indefinitely for new batteries (every
+duration) and new EGS.
+  - PyPSA-USA's own itc_modifier cuts a plant's whole capital_cost, which also holds its fixed O&M; the
+    credit applies to investment only. So we leave itc_modifier at 0 and cut only the investment part:
+    capital_cost -= (1 - ITC_MONETIZATION) * ITC_RATE * (capital_cost - fixed O&M per MW-yr),
+    with PyPSA-USA's 10% monetization cost (apply_itc in add_extra_components.py).
+  - fixed O&M: batteries, ATB opex_fixed_per_kw from PyPSA-USA's cost table (~20-22% of their capital_cost);
+    EGS, the capacity-weighted fixed_om of PyPSA-USA's EGS supply curve (~$47/kW-yr, ~10%).
 """
 from pathlib import Path
 
@@ -64,8 +79,12 @@ GAS_CARRIERS = ["CCGT", "OCGT"]
 TX_CAPEX_MULTIPLIER = 1.5              # on ReEDS corridor capital costs (high transmission-cost case)
 TX_FOM = 0.015                         # transmission fixed O&M, fraction of capital cost per year (ReEDS, DEA)
 TX_ANNUITY = (60, 0.044)               # PyPSA-USA's transmission recovery period and WACC (cluster_network.add_itls)
+ITC_RATE = 0.30                        # sec. 48E base investment tax credit, kept past its OBBBA phase-out
+ITC_MONETIZATION = 0.10                # share of the credit lost to monetization (PyPSA-USA's apply_itc default)
+ITC_STORAGE = [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)]
+ITC_GENERATORS = ["EGS"]
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1+p48-gas-price-v1+tx-cost-1.5x-fom1.5-v1"     # part of the result-cache key: bump when this file changes results
+VERSION = "panhandle-corridors-v1+p48-gas-price-v1+tx-cost-1.5x-fom1.5-v1+itc30-storage-egs-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -173,9 +192,51 @@ def sunk_cost(n):
     return float((n.links.sunk_capital_cost.fillna(0) * n.links.p_nom).sum())
 
 
+def storage_geothermal_fom(n, workflow):
+    """Fixed O&M ($/MW-yr) inside the capital_cost of new batteries (per carrier) and EGS (one value)."""
+    import xarray as xr
+
+    meta = n.meta
+    run, year = meta["run"]["name"], int(n.investment_periods[0])
+    atb = meta["costs"]["atb"]
+    costs = pd.read_csv(workflow / "resources" / run / "costs" / f"costs_{year}.csv")
+    costs = costs[(costs.atb_scenario == atb["scenario"]) & (costs.atb_model_case == atb["model_case"])
+                  & (costs.parameter == "opex_fixed_per_kw")].set_index("pypsa-name").value
+    fom = {c: 1e3 * float(costs[c]) for c in ITC_STORAGE}
+    interconnect, simpl = meta["wildcards"]["interconnect"], meta["wildcards"]["simpl"]
+    specs = xr.open_dataset(workflow / "resources" / run / "profiles" / interconnect / f"specs_EGS_s{simpl}.nc")
+    specs = specs.to_dataframe().dropna()
+    fom["EGS"] = 1e3 * float(np.average(specs.fixed_om, weights=specs.avail_capacity_mw))
+    return fom
+
+
+def apply_storage_geothermal_itc(n, workflow):
+    """Cut the investment part of new batteries' and EGS's capital_cost by the ITC (in place)."""
+    if n.meta.get("_itc_applied"):
+        return pd.DataFrame()
+    pypsa_usa_itc = n.meta["costs"].get("itc_modifier", {})
+    assert not any(pypsa_usa_itc.get(c, 0) for c in ITC_STORAGE + ITC_GENERATORS), \
+        "PyPSA-USA's itc_modifier is also set for these carriers: the credit would count twice"
+    fom = storage_geothermal_fom(n, workflow)
+    cut = (1 - ITC_MONETIZATION) * ITC_RATE
+    rows = []
+    for c, carriers in (("StorageUnit", ITC_STORAGE), ("Generator", ITC_GENERATORS)):
+        df = n.storage_units if c == "StorageUnit" else n.generators
+        new = df.index[df.carrier.isin(carriers) & df.p_nom_extendable & (df.p_nom == 0)]
+        before = df.loc[new, "capital_cost"]
+        investment = before - df.loc[new, "carrier"].map(fom)
+        assert (investment > 0).all(), "fixed O&M larger than capital cost"
+        df.loc[new, "capital_cost"] = before - cut * investment
+        rows.append(pd.DataFrame({"carrier": df.loc[new, "carrier"], "before": before,
+                                  "after": df.loc[new, "capital_cost"]}))
+    n.meta["_itc_applied"] = True
+    return pd.concat(rows)
+
+
 def apply(n, workflow, network_path):
     """All our corrections, in order."""
     add_panhandle_corridors(n, workflow, network_path)
     price_panhandle_gas(n)
     price_transmission(n)
+    apply_storage_geothermal_itc(n, Path(workflow))
     return n

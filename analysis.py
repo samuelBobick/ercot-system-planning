@@ -100,6 +100,7 @@ PYPSA_USA_SETTINGS = {
         "social_discount_rate": 0.02,        # fraction (default: 0.02)
         # TODO: what federal policies do we want to assume given IRA + BBB + future?
         "ptc_modifier": {"onwind": 0, "biomass": 0},   # production tax credit, $/MWh per technology (default: same)
+        # Keep at 0 for batteries and EGS: their post-OBBBA ITC is applied in corrections.py (investment part only)
         "itc_modifier": {t: 0 for t in [                    # investment tax credit, fraction of capex per technology (default: 0.3 for each of these)
             "solar", "offwind", "offwind_floating", "EGS", "geothermal", "SMR", "nuclear", "hydro",
             "2hr_battery_storage", "4hr_battery_storage", "6hr_battery_storage", "8hr_battery_storage",

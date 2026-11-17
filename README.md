@@ -19,6 +19,10 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
   - **Capital cost:** each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) × 1.5. That's $2,170–3,630/MW-km, median about $3,320. Before scaling it was $1,444–2,423, median $2,212.
   - **Fixed O&M:** 1.5% of capital cost per year. This is the value [ReEDS](https://reeds-model.github.io/ReEDS/model_documentation.html) uses for all transmission and the Danish Energy Agency value in [PyPSA technology-data](https://github.com/PyPSA/technology-data/blob/master/inputs/manual_input.csv).
   - **New vs existing capacity:** new capacity pays its annualized capital cost (60 years at 4.4%, PyPSA-USA's values) plus O&M. Existing capacity pays O&M only: its construction cost (about $2.9 bn/yr at the scaled cost) is treated as sunk and left out of the total system cost, and so out of the MGA budget. Settings: `TX_CAPEX_MULTIPLIER` and `TX_FOM` in `corrections.py`.
+- **Storage and geothermal tax credit.** The One Big Beautiful Bill Act (2025) kept the IRA's §45Y/§48E credits for storage and geothermal, but phases them out for projects that begin construction after 2033 (75% in 2034, 50% in 2035, none from 2036) ([Pierce Atwood](https://www.pierceatwood.com/alerts/congress-phases-out-energy-tax-credits), [Kirkland](https://www.kirkland.com/publications/kirkland-alert/2025/08/one-big-beautiful-bill-act-brings-big-changes-to-green-energy-tax-credits)). Our 2050 build year would get nothing under the law as written. So this is a **counterfactual policy case**: the 30% base §48E ITC is kept indefinitely for new batteries (all durations) and new EGS.
+  - **Investment only:** PyPSA-USA's `itc_modifier` would cut a plant's whole yearly cost, fixed O&M included, so we keep it at 0. Instead `corrections.py` cuts only the investment part, after PyPSA-USA's 10% monetization cost.
+  - **Effect:** new-battery costs fall about 21% and EGS about 24.5% (not the full 27%).
+  - **Settings:** `ITC_RATE`, `ITC_STORAGE` and `ITC_GENERATORS`.
 
 ## Setup
 
@@ -87,7 +91,7 @@ PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
 | `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
-| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas prices, transmission costs) |
+| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas prices, transmission costs, storage/geothermal tax credit) |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |
