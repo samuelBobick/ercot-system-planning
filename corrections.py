@@ -66,6 +66,15 @@ duration) and new EGS.
     with PyPSA-USA's 10% monetization cost (apply_itc in add_extra_components.py).
   - fixed O&M: batteries, ATB opex_fixed_per_kw from PyPSA-USA's cost table (~20-22% of their capital_cost);
     EGS, the capacity-weighted fixed_om of PyPSA-USA's EGS supply curve (~$47/kW-yr, ~10%).
+
+Battery lifetime (existing fleet)
+---------------------------------
+New batteries already have a 20-year lifetime (ATB), but PyPSA-USA gives the existing batteries build
+year 0 and an infinite lifetime, so today's fleet never ages out. We give existing batteries a
+BATTERY_LIFETIME (20-year) life too. PyPSA-USA aggregates them into one unit per zone, so per-plant build
+years are lost; we use the latest in-service year of any Texas battery in PyPSA-USA's plant data (built
+2010-2026, proposed through 2028), i.e. the longest any of them could last. With 20 years every one of
+them retires by 2048, so none is in service in the 2050 model year.
 """
 from pathlib import Path
 
@@ -83,8 +92,9 @@ ITC_RATE = 0.30                        # sec. 48E base investment tax credit, ke
 ITC_MONETIZATION = 0.10                # share of the credit lost to monetization (PyPSA-USA's apply_itc default)
 ITC_STORAGE = [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)]
 ITC_GENERATORS = ["EGS"]
+BATTERY_LIFETIME = 20                  # years, existing batteries (new ones already have 20 in PyPSA-USA)
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1+p48-gas-price-v1+tx-cost-1.5x-fom1.5-v1+itc30-storage-egs-v1"     # part of the result-cache key: bump when this file changes results
+VERSION = "panhandle-corridors-v1+p48-gas-price-v1+tx-cost-1.5x-fom1.5-v1+itc30-storage-egs-v1+battery-life20-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -233,10 +243,27 @@ def apply_storage_geothermal_itc(n, workflow):
     return pd.concat(rows)
 
 
+def age_existing_batteries(n, workflow):
+    """Give existing batteries BATTERY_LIFETIME and the latest Texas battery in-service year (in place)."""
+    s = n.storage_units
+    existing = s.index[s.carrier.str.contains("battery") & (s.p_nom > 0)]
+    if existing.empty or (s.loc[existing, "lifetime"] == BATTERY_LIFETIME).all():
+        return pd.DataFrame()
+    plants = pd.read_csv(workflow / "resources" / "powerplants" / "powerplants.csv", low_memory=False)
+    states = set(n.buses.reeds_state.dropna())
+    b = plants[(plants.carrier == "battery") & plants.state.isin(states)]
+    planned = pd.to_datetime(b.current_planned_generator_operating_date, errors="coerce").dt.year
+    latest = int(b.build_year.fillna(planned).max())
+    n.storage_units.loc[existing, "build_year"] = latest
+    n.storage_units.loc[existing, "lifetime"] = BATTERY_LIFETIME
+    return pd.DataFrame({"p_nom": s.loc[existing, "p_nom"], "build_year": latest, "lifetime": BATTERY_LIFETIME})
+
+
 def apply(n, workflow, network_path):
     """All our corrections, in order."""
     add_panhandle_corridors(n, workflow, network_path)
     price_panhandle_gas(n)
     price_transmission(n)
     apply_storage_geothermal_itc(n, Path(workflow))
+    age_existing_batteries(n, Path(workflow))
     return n
