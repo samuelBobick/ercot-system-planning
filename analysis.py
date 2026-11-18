@@ -16,6 +16,7 @@ Run modes:
 - "light" uses PyPSA-USA's time segmentation (30 segments), which merges hours with similar demand
   and weather into one step. Runs in a few minutes on a laptop.
 - "full" uses PyPSA-USA's default time resolution (3-hour steps) and is meant for Sherlock.
+- "hourly" uses PyPSA-USA's native hourly resolution (8,760 steps), ~3x the size of "full".
 """
 import argparse
 import os; os.environ["TQDM_DISABLE"] = "1"
@@ -41,7 +42,7 @@ pd.set_option("display.max_colwidth", 120)
 
 # ===================== RUN SETTINGS =====================
 PYPSA_USA = Path("pypsa-usa/workflow")
-TIME_OPTS = {"light": "REM-30seg", "full": "REM-3h"}  # PyPSA-USA opts: 30 segments or 3-hour steps
+TIME_OPTS = {"light": "REM-30seg", "full": "REM-3h", "hourly": "REM"}  # PyPSA-USA opts: 30 segments, 3-hour steps, native hourly
 TRANSMISSION = "vopt"                    # PyPSA-USA ll: "vopt" lets corridors expand; "v1.0" freezes them
 
 # light: HiGHS (no license needed). full: Gurobi with PyPSA-USA's own gurobi-default options (barrier, no
@@ -50,6 +51,7 @@ TRANSMISSION = "vopt"                    # PyPSA-USA ll: "vopt" lets corridors e
 SOLVER = {"light": dict(solver_name="highs", log_to_console=False),
           "full": dict(solver_name="gurobi", **yaml.safe_load(open(Path(__file__).resolve().parent / PYPSA_USA / "repo_data/config/config.default.yaml"))
                        ["solving"]["solver_options"]["gurobi-default"])}
+SOLVER["hourly"] = SOLVER["full"]        # hourly: same Gurobi settings, ~3x the model size of full
 
 # TODO: check out lit review, slack should likely be VERY low
 MAIN_SLACK = 0.01                        # slack for main result (in the research question we wrote 5%, feel free to toggle)
@@ -319,7 +321,7 @@ def analysis(study, usa, mode, run_name, overwrite=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--mode", choices=["light", "full"], default="light")
+    p.add_argument("--mode", choices=list(TIME_OPTS), default="light")
     p.add_argument("--build-only", action="store_true", help="build PyPSA-USA's network and stop")
     p.add_argument("--stage", choices=["single", "directions"], help="solve this worker's share of one stage's runs")
     p.add_argument("--task", type=int, default=0)
