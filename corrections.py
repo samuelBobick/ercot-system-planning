@@ -85,6 +85,18 @@ Transmission costs (scenario keys tx_capex_multiplier, tx_fom)
     value ReEDS uses for all transmission and the Danish Energy Agency's (PyPSA technology-data).
   - new capacity pays (annuity + O&M) x capital cost per MW-yr; existing capacity pays O&M only.
 
+Existing gas plant ages (scenario key gas_lifetime)
+---------------------------------------------------
+PyPSA-USA merges each zone's existing CCGT and OCGT plants into one unit with their capacity-weighted mean
+build year and a 55-year lifetime, so a zone's 1960s steam units and 2010s peakers age out together, at the
+mean: only North's OCGT (mean 1977) retires before 2050. With gas_lifetime set, each merged unit is split by
+PyPSA-USA's plant data (EIA, existing and proposed plants, assigned to zones by location with
+data/zone_shapes.geojson) into the plants that are past their lifetime by the model year -- build year +
+gas_lifetime <= model year, or an EIA planned retirement before it -- and those that aren't. Each part gets
+its plants' share of the unit's capacity, their capacity-weighted build year, and gas_lifetime. Costs,
+efficiency and the rest are the unit's. A zone with no matching plants keeps its unit, with gas_lifetime.
+None leaves PyPSA-USA's merged units as they are.
+
 Storage and geothermal investment tax credit (scenario keys itc_rate, itc_technologies)
 -------------------------------------------------------------------------------------
 The One Big Beautiful Bill Act (2025) kept the IRA's tech-neutral credits (sec. 45Y/48E) for energy
@@ -111,7 +123,9 @@ GAS_CARRIERS = ["CCGT", "OCGT"]
 MMBTU_PER_MWH = 3.412
 TX_ANNUITY = (60, 0.044)               # PyPSA-USA's transmission recovery period and WACC (cluster_network.add_itls)
 ITC_MONETIZATION = 0.10                # share of a credit lost to monetization (PyPSA-USA's apply_itc default)
-NO_SCENARIO = dict(tx_capex_multiplier=1.0, tx_fom=0.0, itc_rate=0.0, itc_technologies=[])   # PyPSA-USA's own costs
+NO_SCENARIO = dict(tx_capex_multiplier=1.0, tx_fom=0.0, itc_rate=0.0, itc_technologies=[],   # PyPSA-USA's own
+                   gas_lifetime=None)                                                       # costs and plant ages
+ZONE_SHAPES = Path(__file__).resolve().parent / "data" / "zone_shapes.geojson"
 BATTERY_LIFETIME = 20                  # years, existing batteries (new ones already have 20 in PyPSA-USA)
 EGS_PROFILE_YEAR = 2030                # EGS supply-curve year whose profile new EGS gets (fresh reservoir)
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
@@ -270,6 +284,66 @@ def apply_storage_geothermal_itc(n, workflow, rate, technologies):
     return pd.concat(rows)
 
 
+def gas_plant_ages(workflow, carriers=GAS_CARRIERS):
+    """Existing and proposed gas plants from PyPSA-USA's plant data, with model zone, build year and planned
+    retirement year."""
+    import geopandas as gpd
+
+    p = pd.read_csv(workflow / "resources" / "powerplants" / "powerplants.csv", low_memory=False)
+    p = p[p.carrier.isin(carriers) & p.operational_status.isin(["existing", "proposed"])]
+    zones = gpd.read_file(ZONE_SHAPES).set_crs(4326, allow_override=True)[["name", "geometry"]]
+    pts = gpd.GeoDataFrame(p, geometry=gpd.points_from_xy(p.longitude, p.latitude), crs=4326)
+    p = pd.DataFrame(gpd.sjoin(pts, zones, how="inner", predicate="within")).rename(columns={"name": "zone"})
+    planned = pd.to_datetime(p.current_planned_generator_operating_date, errors="coerce").dt.year
+    p["build"] = p.build_year.fillna(planned)
+    p["retire"] = pd.to_datetime(p.planned_generator_retirement_date, errors="coerce").dt.year
+    return p[["zone", "carrier", "p_nom", "build", "retire"]].dropna(subset=["build"])
+
+
+def split_gas_by_age(n, workflow, lifetime):
+    """Split each zone's merged existing CCGT/OCGT unit into retiring and surviving parts (in place)."""
+    if lifetime is None or n.meta.get("_gas_lifetime") == lifetime:
+        return pd.DataFrame()
+    year = int(n.investment_periods[-1])
+    plants = gas_plant_ages(workflow)
+    plants["retires"] = (plants.build + lifetime <= year) | (plants.retire <= year)
+    g = n.generators
+    rows = []
+    for i in g.index[g.carrier.isin(GAS_CARRIERS) & (g.p_nom > 0)]:
+        zone, carrier = g.at[i, "bus"], g.at[i, "carrier"]
+        z = plants[(plants.zone == zone) & (plants.carrier == carrier)]
+        n.generators.at[i, "lifetime"] = lifetime
+        if z.empty:
+            rows.append({"unit": i, "part": "unsplit", "GW": g.at[i, "p_nom"] / 1e3, "build_year": g.at[i, "build_year"]})
+            continue
+        parts = {k: d for k, d in z.groupby("retires")}
+        share_old = parts[True].p_nom.sum() / z.p_nom.sum() if True in parts else 0.0
+        total = {c: g.at[i, c] for c in ("p_nom", "p_nom_max", "p_nom_min")}
+        if share_old > 0:
+            old = f"{i} past lifetime"
+            row = n.generators.loc[i].copy()
+            for c, v in total.items():
+                row[c] = v * share_old if np.isfinite(v) else v
+            row["build_year"] = int(round(np.average(parts[True].build, weights=parts[True].p_nom)))
+            n.generators.loc[old] = row
+            for attr, df in n.generators_t.items():
+                if i in df.columns:
+                    df[old] = df[i]
+            rows.append({"unit": i, "part": "past lifetime", "GW": row["p_nom"] / 1e3, "build_year": row["build_year"]})
+        if share_old < 1:
+            for c, v in total.items():
+                n.generators.at[i, c] = v * (1 - share_old) if np.isfinite(v) else v
+            n.generators.at[i, "build_year"] = int(round(np.average(parts[False].build, weights=parts[False].p_nom)))
+            rows.append({"unit": i, "part": "in service", "GW": n.generators.at[i, "p_nom"] / 1e3,
+                         "build_year": n.generators.at[i, "build_year"]})
+        else:
+            n.generators.drop(i, inplace=True)
+            for attr, df in n.generators_t.items():
+                df.drop(columns=[i], errors="ignore", inplace=True)
+    n.meta["_gas_lifetime"] = lifetime
+    return pd.DataFrame(rows)
+
+
 def age_existing_batteries(n, workflow):
     """Give existing batteries BATTERY_LIFETIME and the latest Texas battery in-service year (in place)."""
     s = n.storage_units
@@ -331,6 +405,7 @@ def apply(n, workflow, network_path, scenario=None):
     workflow = Path(workflow)
     add_panhandle_corridors(n, workflow, network_path)
     price_gas(n)
+    split_gas_by_age(n, workflow, sc["gas_lifetime"])
     price_transmission(n, sc["tx_capex_multiplier"], sc["tx_fom"])
     apply_storage_geothermal_itc(n, workflow, sc["itc_rate"], sc["itc_technologies"])
     age_existing_batteries(n, workflow)
