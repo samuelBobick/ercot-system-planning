@@ -65,6 +65,7 @@ SCENARIO = {
     "itc_rate": 0.30,                    # investment tax credit for itc_technologies (sec. 48E base 30%; 0 = none)
     "itc_technologies": [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)] + ["EGS"],   # batteries and EGS only
     "gas_lifetime": 40,                  # years, existing CCGT/OCGT, applied per plant (None = PyPSA-USA's merged units, 55 yr)
+    "coal_lifetime": 40,                 # years, existing coal, applied per plant (None = PyPSA-USA's merged units, 70 yr)
 }
 
 FOCUSES = ["transmission", "battery", "EGS"]   # section 3 is drawn for each of these

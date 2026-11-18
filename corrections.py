@@ -27,8 +27,8 @@ We add the missing corridors back as PyPSA-USA-style _fwd/_rev AC links:
     (calibrate_tamu_transmission_capacity)
   - cost/efficiency/lifetime formulas: copied from PyPSA-USA's add_itls (cluster_network.py)
 
-Gas running costs (all zones, CCGT and OCGT)
---------------------------------------------
+Gas and coal running costs (all zones: CCGT, OCGT, coal)
+--------------------------------------------------------
 PyPSA-USA's gas marginal costs don't follow from its own fuel prices. Every gas plant carries a fuel_cost
 (EIA, ~$3.1-3.3/MMBtu in every zone), and fuel_cost * 3.412 / efficiency + vom_cost reproduces its CCGT
 marginal cost in North, Central, South and Houston (p63-p67) to within $0.3/MWh. But:
@@ -40,8 +40,9 @@ marginal cost in North, Central, South and Houston (p63-p67) to within $0.3/MWh.
 We set every CCGT and OCGT, existing and new, to fuel_cost * 3.412 / efficiency + vom_cost (PyPSA-USA's
 own fields; 3.412 MMBtu per MWh). New-build candidates carry no fuel_cost or vom_cost, so they take the
 capacity-weighted values of the existing plants of the same carrier in their zone, or of all of Texas
-where the zone has none. Result: CCGT ~$25-26/MWh and OCGT ~$46-50/MWh everywhere. (Coal shows a smaller
-mismatch, ~$4-8/MWh below its own fuel_cost; it is left as PyPSA-USA has it.)
+where the zone has none. Result: CCGT ~$25-26/MWh and OCGT ~$46-50/MWh everywhere. Coal shows the same kind of
+mismatch, ~$4-8/MWh below its own fuel_cost (e.g. North $23.4 vs $29.1), and gets the same formula
+(coal ~$25-35/MWh).
 
 Sunk cost of existing transmission (all corridors)
 --------------------------------------------------
@@ -85,16 +86,17 @@ Transmission costs (scenario keys tx_capex_multiplier, tx_fom)
     value ReEDS uses for all transmission and the Danish Energy Agency's (PyPSA technology-data).
   - new capacity pays (annuity + O&M) x capital cost per MW-yr; existing capacity pays O&M only.
 
-Existing gas plant ages (scenario key gas_lifetime)
----------------------------------------------------
-PyPSA-USA merges each zone's existing CCGT and OCGT plants into one unit with their capacity-weighted mean
-build year and a 55-year lifetime, so a zone's 1960s steam units and 2010s peakers age out together, at the
-mean: only North's OCGT (mean 1977) retires before 2050. With gas_lifetime set, each merged unit is split by
+Existing gas and coal plant ages (scenario keys gas_lifetime, coal_lifetime)
+--------------------------------------------------------------------------
+PyPSA-USA merges each zone's existing CCGT, OCGT and coal plants into one unit with their capacity-weighted
+mean build year and a 55-year (gas) or 70-year (coal) lifetime, so a zone's 1960s steam units and 2010s
+peakers age out together, at the mean: only North's OCGT (mean 1977) and one coal unit retire before 2050.
+With a lifetime set (gas_lifetime for CCGT/OCGT, coal_lifetime for coal), each merged unit is split by
 PyPSA-USA's plant data (EIA, existing and proposed plants, assigned to zones by location with
 data/zone_shapes.geojson) into the plants that are past their lifetime by the model year -- build year +
-gas_lifetime <= model year, or an EIA planned retirement before it -- and those that aren't. Each part gets
-its plants' share of the unit's capacity, their capacity-weighted build year, and gas_lifetime. Costs,
-efficiency and the rest are the unit's. A zone with no matching plants keeps its unit, with gas_lifetime.
+lifetime <= model year, or an EIA planned retirement before it -- and those that aren't. Each part gets
+its plants' share of the unit's capacity, their capacity-weighted build year, and the lifetime. Costs,
+efficiency and the rest are the unit's. A zone with no matching plants keeps its unit, with the lifetime.
 None leaves PyPSA-USA's merged units as they are.
 
 Storage and geothermal investment tax credit (scenario keys itc_rate, itc_technologies)
@@ -120,16 +122,17 @@ import pypsa
 
 PANHANDLE = "p48"
 GAS_CARRIERS = ["CCGT", "OCGT"]
+FUEL_CARRIERS = GAS_CARRIERS + ["coal"]   # running cost = fuel_cost * 3.412 / efficiency + vom_cost
 MMBTU_PER_MWH = 3.412
 TX_ANNUITY = (60, 0.044)               # PyPSA-USA's transmission recovery period and WACC (cluster_network.add_itls)
 ITC_MONETIZATION = 0.10                # share of a credit lost to monetization (PyPSA-USA's apply_itc default)
 NO_SCENARIO = dict(tx_capex_multiplier=1.0, tx_fom=0.0, itc_rate=0.0, itc_technologies=[],   # PyPSA-USA's own
-                   gas_lifetime=None)                                                       # costs and plant ages
+                   gas_lifetime=None, coal_lifetime=None)                                   # costs and plant ages
 ZONE_SHAPES = Path(__file__).resolve().parent / "data" / "zone_shapes.geojson"
 BATTERY_LIFETIME = 20                  # years, existing batteries (new ones already have 20 in PyPSA-USA)
 EGS_PROFILE_YEAR = 2030                # EGS supply-curve year whose profile new EGS gets (fresh reservoir)
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1+gas-mc-from-fuel-cost-v1+tx-sunk-v2+itc-investment-only-v2+battery-life20-v1+egs-profile2030-v1"     # part of the result-cache key: bump when this file changes results
+VERSION = "panhandle-corridors-v1+fuel-mc-from-fuel-cost-v2+tx-sunk-v2+itc-investment-only-v2+battery-life20-v1+egs-profile2030-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -187,13 +190,13 @@ def add_panhandle_corridors(n, workflow, network_path):
     return add
 
 
-def price_gas(n):
-    """Set every CCGT/OCGT marginal cost to fuel_cost * 3.412 / efficiency + vom_cost (in place).
+def price_fuel(n):
+    """Set every CCGT/OCGT/coal marginal cost to fuel_cost * 3.412 / efficiency + vom_cost (in place).
     Returns a table of old and new marginal costs."""
     g = n.generators
     dynamic = n.generators_t.marginal_cost.columns
     rows = []
-    for carrier in GAS_CARRIERS:
+    for carrier in FUEL_CARRIERS:
         units = g.index[g.carrier == carrier]
         assert not units.isin(dynamic).any(), "time-varying marginal costs: handle them here too"
         existing = units[(g.loc[units, "p_nom"] > 0) & g.loc[units, "fuel_cost"].notna()]
@@ -284,9 +287,9 @@ def apply_storage_geothermal_itc(n, workflow, rate, technologies):
     return pd.concat(rows)
 
 
-def gas_plant_ages(workflow, carriers=GAS_CARRIERS):
-    """Existing and proposed gas plants from PyPSA-USA's plant data, with model zone, build year and planned
-    retirement year."""
+def plant_ages(workflow, carriers):
+    """Existing and proposed plants of `carriers` from PyPSA-USA's plant data, with model zone, build year and
+    planned retirement year."""
     import geopandas as gpd
 
     p = pd.read_csv(workflow / "resources" / "powerplants" / "powerplants.csv", low_memory=False)
@@ -300,17 +303,22 @@ def gas_plant_ages(workflow, carriers=GAS_CARRIERS):
     return p[["zone", "carrier", "p_nom", "build", "retire"]].dropna(subset=["build"])
 
 
-def split_gas_by_age(n, workflow, lifetime):
-    """Split each zone's merged existing CCGT/OCGT unit into retiring and surviving parts (in place)."""
-    if lifetime is None or n.meta.get("_gas_lifetime") == lifetime:
+def split_by_age(n, workflow, lifetimes):
+    """Split each zone's merged existing unit of each carrier in `lifetimes` ({carrier: years or None}) into
+    retiring and surviving parts (in place)."""
+    lifetimes = {c: l for c, l in lifetimes.items() if l is not None}
+    done = n.meta.setdefault("_lifetimes", {})
+    lifetimes = {c: l for c, l in lifetimes.items() if done.get(c) != l}
+    if not lifetimes:
         return pd.DataFrame()
     year = int(n.investment_periods[-1])
-    plants = gas_plant_ages(workflow)
-    plants["retires"] = (plants.build + lifetime <= year) | (plants.retire <= year)
+    plants = plant_ages(workflow, list(lifetimes))
+    plants["retires"] = (plants.build + plants.carrier.map(lifetimes) <= year) | (plants.retire <= year)
     g = n.generators
     rows = []
-    for i in g.index[g.carrier.isin(GAS_CARRIERS) & (g.p_nom > 0)]:
+    for i in g.index[g.carrier.isin(list(lifetimes)) & (g.p_nom > 0)]:
         zone, carrier = g.at[i, "bus"], g.at[i, "carrier"]
+        lifetime = lifetimes[carrier]
         z = plants[(plants.zone == zone) & (plants.carrier == carrier)]
         n.generators.at[i, "lifetime"] = lifetime
         if z.empty:
@@ -340,7 +348,7 @@ def split_gas_by_age(n, workflow, lifetime):
             n.generators.drop(i, inplace=True)
             for attr, df in n.generators_t.items():
                 df.drop(columns=[i], errors="ignore", inplace=True)
-    n.meta["_gas_lifetime"] = lifetime
+    done.update(lifetimes)
     return pd.DataFrame(rows)
 
 
@@ -404,8 +412,8 @@ def apply(n, workflow, network_path, scenario=None):
     assert set(sc) == set(NO_SCENARIO), f"unknown scenario keys: {set(sc) - set(NO_SCENARIO)}"
     workflow = Path(workflow)
     add_panhandle_corridors(n, workflow, network_path)
-    price_gas(n)
-    split_gas_by_age(n, workflow, sc["gas_lifetime"])
+    price_fuel(n)
+    split_by_age(n, workflow, {**{c: sc["gas_lifetime"] for c in GAS_CARRIERS}, "coal": sc["coal_lifetime"]})
     price_transmission(n, sc["tx_capex_multiplier"], sc["tx_fom"])
     apply_storage_geothermal_itc(n, workflow, sc["itc_rate"], sc["itc_technologies"])
     age_existing_batteries(n, workflow)
@@ -416,5 +424,5 @@ def apply(n, workflow, network_path, scenario=None):
 def data_fix_settings():
     """The data fixes' settings, for run_settings.yaml."""
     return {"battery_lifetime": BATTERY_LIFETIME, "egs_profile_year": EGS_PROFILE_YEAR,
-            "gas_carriers_repriced": GAS_CARRIERS, "itc_monetization": ITC_MONETIZATION,
+            "fuel_carriers_repriced": FUEL_CARRIERS, "itc_monetization": ITC_MONETIZATION,
             "transmission_annuity": {"years": TX_ANNUITY[0], "wacc": TX_ANNUITY[1]}}
