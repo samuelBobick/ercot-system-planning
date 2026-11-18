@@ -71,8 +71,9 @@ def build_network(workflow, settings, ll, opts, cores=4, build=True):
 
 
 class PyPSAUSA:
-    def __init__(self, workflow, network_path):
+    def __init__(self, workflow, network_path, scenario=None):
         self.workflow = Path(workflow).resolve()          # absolute: constraints() changes directory
+        self.scenario = scenario                          # corrections.py scenario assumptions (None: PyPSA-USA's costs)
         self.path = Path(network_path).resolve()
         self.network_file = self.path.name
         self.config = pypsa.Network(self.path).meta              # PyPSA-USA config used to build this network
@@ -83,7 +84,7 @@ class PyPSAUSA:
 
     def raw_network(self):
         """The network file as PyPSA-USA built it (no solve-step preparation), plus corrections.py."""
-        return corrections.apply(pypsa.Network(self.path), self.workflow, self.path)
+        return corrections.apply(pypsa.Network(self.path), self.workflow, self.path, self.scenario)
 
     def load_network(self):
         """PyPSA-USA network plus corrections.py, prepared exactly as PyPSA-USA's solve step prepares it."""

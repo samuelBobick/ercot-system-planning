@@ -55,6 +55,15 @@ SOLVER = {"light": dict(solver_name="highs", log_to_console=False),
 MAIN_SLACK = 0.01                        # slack for main result (in the research question we wrote 5%, feel free to toggle)
 SLACKS     = [0.0001, 0.001, 0.0025, 0.005, 0.01]   # sweep of slacks
 
+# Scenario assumptions applied by corrections.py on top of PyPSA-USA (see its docstring and the README).
+# They're recorded in each run's run_settings.yaml and are part of the solve-cache key.
+SCENARIO = {
+    "tx_capex_multiplier": 1.5,          # new-transmission capital cost = ReEDS corridor cost x this (1.0 = ReEDS as is)
+    "tx_fom": 0.015,                     # transmission fixed O&M, fraction of capital cost per year (ReEDS, DEA: 1.5%)
+    "itc_rate": 0.30,                    # investment tax credit for itc_technologies (sec. 48E base 30%; 0 = none)
+    "itc_technologies": [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)] + ["EGS"],   # batteries and EGS only
+}
+
 FOCUSES = ["transmission", "battery", "EGS"]   # section 3 is drawn for each of these
 N_DIRECTIONS = 60                        # section 5: directions through the near-optimal space
 # ========================================================
@@ -100,7 +109,7 @@ PYPSA_USA_SETTINGS = {
         "social_discount_rate": 0.02,        # fraction (default: 0.02)
         # TODO: what federal policies do we want to assume given IRA + BBB + future?
         "ptc_modifier": {"onwind": 0, "biomass": 0},   # production tax credit, $/MWh per technology (default: same)
-        # Keep at 0 for batteries and EGS: their post-OBBBA ITC is applied in corrections.py (investment part only)
+        # Keep at 0 for batteries and EGS: their ITC is SCENARIO["itc_rate"] above (applied to investment only)
         "itc_modifier": {t: 0 for t in [                    # investment tax credit, fraction of capex per technology (default: 0.3 for each of these)
             "solar", "offwind", "offwind_floating", "EGS", "geothermal", "SMR", "nuclear", "hydro",
             "2hr_battery_storage", "4hr_battery_storage", "6hr_battery_storage", "8hr_battery_storage",
@@ -168,7 +177,8 @@ def run_settings(mode, usa, run_name):
     return {"run": run_name, "date": datetime.now().isoformat(timespec="seconds"), "mode": mode,
             "time_resolution": TIME_OPTS[mode], "transmission": TRANSMISSION, "solver": SOLVER[mode],
             "main_slack": MAIN_SLACK, "slacks": SLACKS, "focuses": FOCUSES, "n_directions": N_DIRECTIONS,
-            "network": os.path.relpath(usa.path), "corrections": corrections.VERSION,
+            "network": os.path.relpath(usa.path), "scenario": {**corrections.NO_SCENARIO, **(SCENARIO or {})},
+            "data_fixes": corrections.data_fix_settings(), "corrections": corrections.VERSION,
             "summary": model.SUMMARY_VERSION, "repo_version": git_version(), "pypsa_usa_version": git_version(PYPSA_USA),
             "pypsa_usa_settings": PYPSA_USA_SETTINGS}
 
@@ -328,7 +338,7 @@ def main():
                          build=a.stage is None)   # workers use the network the build step made
     if a.build_only:
         return
-    usa = PyPSAUSA(PYPSA_USA, path)
+    usa = PyPSAUSA(PYPSA_USA, path, SCENARIO)
     study = Study(usa, SOLVER[a.mode], Path("results") / a.mode / "cache")
 
     if a.stage == "single":

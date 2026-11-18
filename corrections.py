@@ -1,4 +1,14 @@
-"""Our corrections to PyPSA-USA's network. Unlike pypsa_usa.py, everything here IS a modeling choice.
+"""Our changes to PyPSA-USA's network. Unlike pypsa_usa.py, everything here IS a modeling choice.
+
+Two kinds of change, applied by apply():
+  - DATA FIXES, always on: places where PyPSA-USA's network is wrong or inconsistent with its own data
+    (Panhandle corridors, gas running costs, sunk cost of existing transmission, existing-battery lifetime,
+    EGS availability). Their settings are constants here.
+  - SCENARIO ASSUMPTIONS, set per run in analysis.py's SCENARIO block and recorded in run_settings.yaml
+    (transmission capital-cost multiplier and O&M, storage/geothermal tax credit). This file only holds
+    the code that applies them; NO_SCENARIO is what you get without any (PyPSA-USA's own costs).
+
+=============================== DATA FIXES ===============================
 
 Panhandle corridors (p48 <-> ERCOT)
 -----------------------------------
@@ -33,37 +43,16 @@ capacity-weighted values of the existing plants of the same carrier in their zon
 where the zone has none. Result: CCGT ~$25-26/MWh and OCGT ~$46-50/MWh everywhere. (Coal shows a smaller
 mismatch, ~$4-8/MWh below its own fuel_cost; it is left as PyPSA-USA has it.)
 
-Transmission costs (all corridors)
-----------------------------------
+Sunk cost of existing transmission (all corridors)
+--------------------------------------------------
 PyPSA-USA charges each corridor link its annualized *construction* cost on its whole capacity, so
-today's grid pays to be rebuilt every year (~$1.9 bn/yr), while existing plants pay only fixed O&M. It
-also has no O&M term for transmission. We treat lines the way plants are treated, and raise build costs:
-  - capital cost: each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations;
-    recovered from PyPSA-USA's capital_cost / annuity(60 yr, 4.4%)) times TX_CAPEX_MULTIPLIER (1.5).
-    Corridors span $1,444-2,423/MW-km before scaling, $2,170-3,630 (median ~$3,320) after.
-  - fixed O&M: TX_FOM (1.5%) of that capital cost per year, on all capacity, existing and new -- the
-    value ReEDS uses for all transmission and the Danish Energy Agency's (PyPSA technology-data).
-  - new capacity pays (annuity + O&M) x capital cost per MW-yr; existing capacity pays O&M only.
-PyPSA charges one capital_cost on a link's whole p_nom_opt, so links are priced at (annuity + O&M) and
-the construction part of the existing capacity -- annuity x capital cost x p_nom, a constant, since
-existing capacity can't be removed -- is stored per link as `sunk_capital_cost` and subtracted from the
-total system cost (and so from the MGA budget) in model.py. This is equivalent to splitting every
-corridor into a sunk existing part and an expandable new part. Applies to our Panhandle corridors too.
-
-Storage and geothermal investment tax credit (post-OBBBA, kept indefinitely)
----------------------------------------------------------------------------
-The One Big Beautiful Bill Act (2025) kept the IRA's tech-neutral credits (sec. 45Y/48E) for energy
-storage and geothermal, but phases them out for projects that begin construction after 2033 (75% in 2034,
-50% in 2035, 0% from 2036). Wind and solar lose them for projects begun after July 4, 2026. Our single 2050
-build year would get nothing under the law as written, so this is a counterfactual policy case: the 30%
-base sec. 48E ITC (prevailing-wage rules met, no bonus adders) kept indefinitely for new batteries (every
-duration) and new EGS.
-  - PyPSA-USA's own itc_modifier cuts a plant's whole capital_cost, which also holds its fixed O&M; the
-    credit applies to investment only. So we leave itc_modifier at 0 and cut only the investment part:
-    capital_cost -= (1 - ITC_MONETIZATION) * ITC_RATE * (capital_cost - fixed O&M per MW-yr),
-    with PyPSA-USA's 10% monetization cost (apply_itc in add_extra_components.py).
-  - fixed O&M: batteries, ATB opex_fixed_per_kw from PyPSA-USA's cost table (~20-22% of their capital_cost);
-    EGS, the capacity-weighted fixed_om of PyPSA-USA's EGS supply curve (~$47/kW-yr, ~10%).
+today's grid pays to be rebuilt every year (~$1.9 bn/yr), while existing plants pay only fixed O&M.
+PyPSA charges one capital_cost on a link's whole p_nom_opt, so we keep links priced per MW and store the
+construction part of the existing capacity -- annuity x capital cost x p_nom, a constant, since existing
+capacity can't be removed -- per link as `sunk_capital_cost`; model.py subtracts it from the total system
+cost (and so from the MGA budget). Equivalent to splitting every corridor into a sunk existing part and
+an expandable new part. Existing capacity then pays only the transmission O&M of the scenario (below).
+Applies to our Panhandle corridors too.
 
 Battery lifetime (existing fleet)
 ---------------------------------
@@ -83,6 +72,33 @@ the EGS_PROFILE_YEAR (2030) profile instead, the first year in the data, with it
 year and averaged over each snapshot. Full mode (3-hour steps): this exact method reproduces PyPSA-USA's own
 2050 profile to within 0.0005. Light mode (30 tsam segments) uses the same plain average per segment, which
 differs from tsam's representation by up to 0.18 in a segment; light mode is a preview.
+
+=========================== SCENARIO ASSUMPTIONS ===========================
+(values come from analysis.py's SCENARIO; the numbers quoted are the ones chosen there)
+
+Transmission costs (scenario keys tx_capex_multiplier, tx_fom)
+--------------------------------------------------------------
+  - capital cost: each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations;
+    recovered from PyPSA-USA's capital_cost / annuity(60 yr, 4.4%)) times tx_capex_multiplier. Corridors
+    span $1,444-2,423/MW-km at 1.0 (median $2,212); $2,170-3,630 (median ~$3,320) at 1.5.
+  - fixed O&M: tx_fom of that capital cost per year, on all capacity, existing and new. 1.5%/yr is the
+    value ReEDS uses for all transmission and the Danish Energy Agency's (PyPSA technology-data).
+  - new capacity pays (annuity + O&M) x capital cost per MW-yr; existing capacity pays O&M only.
+
+Storage and geothermal investment tax credit (scenario keys itc_rate, itc_technologies)
+-------------------------------------------------------------------------------------
+The One Big Beautiful Bill Act (2025) kept the IRA's tech-neutral credits (sec. 45Y/48E) for energy
+storage and geothermal, but phases them out for projects that begin construction after 2033 (75% in 2034,
+50% in 2035, 0% from 2036). Wind and solar lose them for projects begun after July 4, 2026. Our single 2050
+build year would get nothing under the law as written, so a credit here is a counterfactual policy case: e.g.
+the 30% base sec. 48E ITC (prevailing-wage rules met, no bonus adders) kept indefinitely for new
+batteries (every duration) and new EGS.
+  - PyPSA-USA's own itc_modifier cuts a plant's whole capital_cost, which also holds its fixed O&M; the
+    credit applies to investment only. So we leave itc_modifier at 0 and cut only the investment part:
+    capital_cost -= (1 - ITC_MONETIZATION) * itc_rate * (capital_cost - fixed O&M per MW-yr),
+    with PyPSA-USA's 10% monetization cost (apply_itc in add_extra_components.py).
+  - fixed O&M: batteries, ATB opex_fixed_per_kw from PyPSA-USA's cost table (~20-22% of their capital_cost);
+    EGS, the capacity-weighted fixed_om of PyPSA-USA's EGS supply curve (~$47/kW-yr, ~10%).
 """
 from pathlib import Path
 
@@ -93,17 +109,13 @@ import pypsa
 PANHANDLE = "p48"
 GAS_CARRIERS = ["CCGT", "OCGT"]
 MMBTU_PER_MWH = 3.412
-TX_CAPEX_MULTIPLIER = 1.5              # on ReEDS corridor capital costs (high transmission-cost case)
-TX_FOM = 0.015                         # transmission fixed O&M, fraction of capital cost per year (ReEDS, DEA)
 TX_ANNUITY = (60, 0.044)               # PyPSA-USA's transmission recovery period and WACC (cluster_network.add_itls)
-ITC_RATE = 0.30                        # sec. 48E base investment tax credit, kept past its OBBBA phase-out
-ITC_MONETIZATION = 0.10                # share of the credit lost to monetization (PyPSA-USA's apply_itc default)
-ITC_STORAGE = [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)]
-ITC_GENERATORS = ["EGS"]
+ITC_MONETIZATION = 0.10                # share of a credit lost to monetization (PyPSA-USA's apply_itc default)
+NO_SCENARIO = dict(tx_capex_multiplier=1.0, tx_fom=0.0, itc_rate=0.0, itc_technologies=[])   # PyPSA-USA's own costs
 BATTERY_LIFETIME = 20                  # years, existing batteries (new ones already have 20 in PyPSA-USA)
 EGS_PROFILE_YEAR = 2030                # EGS supply-curve year whose profile new EGS gets (fresh reservoir)
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1+gas-mc-from-fuel-cost-v1+tx-cost-1.5x-fom1.5-v1+itc30-storage-egs-v1+battery-life20-v1+egs-profile2030-v1"     # part of the result-cache key: bump when this file changes results
+VERSION = "panhandle-corridors-v1+gas-mc-from-fuel-cost-v1+tx-sunk-v2+itc-investment-only-v2+battery-life20-v1+egs-profile2030-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -190,9 +202,9 @@ def price_gas(n):
     return pd.DataFrame(rows).set_index("generator")
 
 
-def price_transmission(n):
-    """Reprice corridor links (in place): new capacity pays construction + O&M, existing capacity O&M only.
-    Returns a table of overnight capital cost per corridor."""
+def price_transmission(n, capex_multiplier, fom):
+    """Reprice corridor links (in place): capital cost x capex_multiplier; new capacity pays construction + O&M
+    (fom per year), existing capacity O&M only (its construction cost is sunk). Returns $/MW-km per corridor."""
     from _helpers import calculate_annuity                             # PyPSA-USA's (on sys.path via PyPSAUSA)
 
     if "sunk_capital_cost" in n.links:                                  # already applied
@@ -200,9 +212,9 @@ def price_transmission(n):
     links = n.links.index[n.links.index.str.endswith(("_fwd", "_rev"))]
     annuity = calculate_annuity(*TX_ANNUITY)
     # PyPSA-USA: capital_cost = annuity * overnight $/MW / 2 per direction (the /2 splits it over fwd and rev)
-    capex = n.links.loc[links, "capital_cost"] / annuity * TX_CAPEX_MULTIPLIER    # overnight $/MW, per direction
+    capex = n.links.loc[links, "capital_cost"] / annuity * capex_multiplier    # overnight $/MW, per direction
     n.links["sunk_capital_cost"] = 0.0
-    n.links.loc[links, "capital_cost"] = (annuity + TX_FOM) * capex
+    n.links.loc[links, "capital_cost"] = (annuity + fom) * capex
     n.links.loc[links, "sunk_capital_cost"] = annuity * capex              # per MW of existing capacity
     fwd = links[links.str.endswith("_fwd")]
     return pd.DataFrame({"length (km)": n.links.loc[fwd, "length"],
@@ -216,7 +228,7 @@ def sunk_cost(n):
     return float((n.links.sunk_capital_cost.fillna(0) * n.links.p_nom).sum())
 
 
-def storage_geothermal_fom(n, workflow):
+def storage_geothermal_fom(n, workflow, carriers):
     """Fixed O&M ($/MW-yr) inside the capital_cost of new batteries (per carrier) and EGS (one value)."""
     import xarray as xr
 
@@ -226,7 +238,7 @@ def storage_geothermal_fom(n, workflow):
     costs = pd.read_csv(workflow / "resources" / run / "costs" / f"costs_{year}.csv")
     costs = costs[(costs.atb_scenario == atb["scenario"]) & (costs.atb_model_case == atb["model_case"])
                   & (costs.parameter == "opex_fixed_per_kw")].set_index("pypsa-name").value
-    fom = {c: 1e3 * float(costs[c]) for c in ITC_STORAGE}
+    fom = {c: 1e3 * float(costs[c]) for c in carriers if c in costs.index}
     interconnect, simpl = meta["wildcards"]["interconnect"], meta["wildcards"]["simpl"]
     specs = xr.open_dataset(workflow / "resources" / run / "profiles" / interconnect / f"specs_EGS_s{simpl}.nc")
     specs = specs.to_dataframe().dropna()
@@ -234,19 +246,20 @@ def storage_geothermal_fom(n, workflow):
     return fom
 
 
-def apply_storage_geothermal_itc(n, workflow):
-    """Cut the investment part of new batteries' and EGS's capital_cost by the ITC (in place)."""
-    if n.meta.get("_itc_applied"):
+def apply_storage_geothermal_itc(n, workflow, rate, technologies):
+    """Cut the investment part of new `technologies`' capital_cost (batteries, EGS) by an ITC of `rate` (in place)."""
+    if n.meta.get("_itc_applied") or not rate or not technologies:
         return pd.DataFrame()
+    supported = set(n.storage_units.carrier[n.storage_units.carrier.str.contains("battery")]) | {"EGS"}
+    assert set(technologies) <= supported, f"ITC is implemented for batteries and EGS only, not {set(technologies) - supported}"
     pypsa_usa_itc = n.meta["costs"].get("itc_modifier", {})
-    assert not any(pypsa_usa_itc.get(c, 0) for c in ITC_STORAGE + ITC_GENERATORS), \
+    assert not any(pypsa_usa_itc.get(c, 0) for c in technologies), \
         "PyPSA-USA's itc_modifier is also set for these carriers: the credit would count twice"
-    fom = storage_geothermal_fom(n, workflow)
-    cut = (1 - ITC_MONETIZATION) * ITC_RATE
+    fom = storage_geothermal_fom(n, workflow, technologies)
+    cut = (1 - ITC_MONETIZATION) * rate
     rows = []
-    for c, carriers in (("StorageUnit", ITC_STORAGE), ("Generator", ITC_GENERATORS)):
-        df = n.storage_units if c == "StorageUnit" else n.generators
-        new = df.index[df.carrier.isin(carriers) & df.p_nom_extendable & (df.p_nom == 0)]
+    for df in (n.storage_units, n.generators):
+        new = df.index[df.carrier.isin(technologies) & df.p_nom_extendable & (df.p_nom == 0)]
         before = df.loc[new, "capital_cost"]
         investment = before - df.loc[new, "carrier"].map(fom)
         assert (investment > 0).all(), "fixed O&M larger than capital cost"
@@ -311,12 +324,22 @@ def fresh_egs_profile(n, workflow):
     return pd.DataFrame({"before": before, "after": new.mean()})
 
 
-def apply(n, workflow, network_path):
-    """All our corrections, in order."""
+def apply(n, workflow, network_path, scenario=None):
+    """All our data fixes, plus the scenario's assumptions (analysis.py SCENARIO; None = NO_SCENARIO)."""
+    sc = {**NO_SCENARIO, **(scenario or {})}
+    assert set(sc) == set(NO_SCENARIO), f"unknown scenario keys: {set(sc) - set(NO_SCENARIO)}"
+    workflow = Path(workflow)
     add_panhandle_corridors(n, workflow, network_path)
     price_gas(n)
-    price_transmission(n)
-    apply_storage_geothermal_itc(n, Path(workflow))
-    age_existing_batteries(n, Path(workflow))
-    fresh_egs_profile(n, Path(workflow))
+    price_transmission(n, sc["tx_capex_multiplier"], sc["tx_fom"])
+    apply_storage_geothermal_itc(n, workflow, sc["itc_rate"], sc["itc_technologies"])
+    age_existing_batteries(n, workflow)
+    fresh_egs_profile(n, workflow)
     return n
+
+
+def data_fix_settings():
+    """The data fixes' settings, for run_settings.yaml."""
+    return {"battery_lifetime": BATTERY_LIFETIME, "egs_profile_year": EGS_PROFILE_YEAR,
+            "gas_carriers_repriced": GAS_CARRIERS, "itc_monetization": ITC_MONETIZATION,
+            "transmission_annuity": {"years": TX_ANNUITY[0], "wacc": TX_ANNUITY[1]}}
