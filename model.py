@@ -114,11 +114,13 @@ class Study:
         self.results_dir.mkdir(parents=True, exist_ok=True)
         self.net = usa.raw_network()                    # unsolved network, for maps and candidate lists
         # cache resets if the network is rebuilt, corrections.py changes, or the summary groups or format change
-        # ... or the solver or its options change
+        # ... or the solver or its options, or the scenario (corrections.py assumptions), change
         groups = hashlib.md5(repr((sorted(GROUP.items()), GROUPS)).encode()).hexdigest()[:8]
         solver_id = hashlib.md5(repr(sorted(solver.items())).encode()).hexdigest()[:8]
+        scenario = {**corrections.NO_SCENARIO, **(usa.scenario or {})}
+        scenario_id = hashlib.md5(repr(sorted(scenario.items())).encode()).hexdigest()[:8]
         self._stamp = (f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}-{groups}"
-                       f"-{SUMMARY_VERSION}-{solver_id}")
+                       f"-{SUMMARY_VERSION}-{solver_id}-{scenario_id}")
         self._base, self._mem = {}, {}
 
     def base(self, expansion=True):

@@ -2,16 +2,22 @@
 
 ## Data
 
-Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. The exceptions are listed under [Our corrections](#our-corrections).
+Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. The exceptions are listed under [Our changes to PyPSA-USA](#our-changes-to-pypsa-usa).
 
 - **Grid:** ERCOT's power plants and transmission lines, grouped into 8 zones.
 - **Demand:** NREL's Electrification Futures Study (2050, reference case).
 - **Wind and solar:** GODEEEP weather data for 2050.
 - **Costs:** NREL's Annual Technology Baseline (2050, moderate case).
 
-## Our corrections
+## Our changes to PyPSA-USA
 
-`corrections.py` holds the only changes this repo makes to PyPSA-USA's network:
+`corrections.py` holds the only changes this repo makes to PyPSA-USA's network. They come in two kinds:
+- **Data fixes:** always on, wherever PyPSA-USA's network is wrong or inconsistent with its own data. Their few settings are constants in `corrections.py`.
+- **Scenario assumptions:** set per run in the `SCENARIO` block of `analysis.py`, next to the other run settings. `corrections.py` only holds the code that applies them.
+
+Every run's `run_settings.yaml` records both: `scenario:` and `data_fixes:`. The scenario is also part of the solve-cache key. Without a scenario (`SCENARIO = None`) you get PyPSA-USA's own costs, with the data fixes still applied.
+
+### Data fixes (always on)
 
 - **Panhandle corridors.** ERCOT's Panhandle substations sit in ReEDS zone p48, which ReEDS treats as SPP. ReEDS therefore has no p48 to ERCOT transfer limit, and PyPSA-USA leaves the zone as an island with about 4 GW of wind. We add links from p48 to p60 (1.5 GW) and p63 (3.4 GW). Their capacity is PyPSA-USA's own physical line ratings times its `s_max_pu` (0.7). Their length and build cost come from the ReEDS cost file PyPSA-USA already uses.
 - **Gas running costs (all zones).** PyPSA-USA's gas running costs don't follow from its own fuel prices. Every gas plant has an EIA gas price stored (about $3.1–3.3/MMBtu in every zone), and gas price × 3.412 ÷ efficiency + variable O&M reproduces its CCGT cost in North, Central, South and Houston. But three things don't match:
@@ -20,14 +26,7 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
   - **OCGT:** $19–46/MWh, versus $46–50 from the same formula, in every zone.
 
   We set every CCGT and OCGT, existing and new, to that formula using PyPSA-USA's own fields. New plants use their zone's existing gas price and variable O&M. Result: CCGT about $25–26/MWh and OCGT about $46–50/MWh everywhere. Coal shows a smaller mismatch (about $4–8/MWh low) and is left as is.
-- **Transmission costs.** PyPSA-USA charges every corridor its yearly construction payment on its *whole* capacity. So today's grid pays to be rebuilt every year, about $1.9 bn/yr, while existing plants pay only fixed O&M. PyPSA-USA also has no O&M cost for transmission. We treat lines like plants, and use a high-cost case for new lines:
-  - **Capital cost:** each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) × 1.5. That's $2,170–3,630/MW-km, median about $3,320. Before scaling it was $1,444–2,423, median $2,212.
-  - **Fixed O&M:** 1.5% of capital cost per year. This is the value [ReEDS](https://reeds-model.github.io/ReEDS/model_documentation.html) uses for all transmission and the Danish Energy Agency value in [PyPSA technology-data](https://github.com/PyPSA/technology-data/blob/master/inputs/manual_input.csv).
-  - **New vs existing capacity:** new capacity pays its annualized capital cost (60 years at 4.4%, PyPSA-USA's values) plus O&M. Existing capacity pays O&M only: its construction cost (about $2.9 bn/yr at the scaled cost) is treated as sunk and left out of the total system cost, and so out of the MGA budget. Settings: `TX_CAPEX_MULTIPLIER` and `TX_FOM` in `corrections.py`.
-- **Storage and geothermal tax credit.** The One Big Beautiful Bill Act (2025) kept the IRA's §45Y/§48E credits for storage and geothermal, but phases them out for projects that begin construction after 2033 (75% in 2034, 50% in 2035, none from 2036) ([Pierce Atwood](https://www.pierceatwood.com/alerts/congress-phases-out-energy-tax-credits), [Kirkland](https://www.kirkland.com/publications/kirkland-alert/2025/08/one-big-beautiful-bill-act-brings-big-changes-to-green-energy-tax-credits)). Our 2050 build year would get nothing under the law as written. So this is a **counterfactual policy case**: the 30% base §48E ITC is kept indefinitely for new batteries (all durations) and new EGS.
-  - **Investment only:** PyPSA-USA's `itc_modifier` would cut a plant's whole yearly cost, fixed O&M included, so we keep it at 0. Instead `corrections.py` cuts only the investment part, after PyPSA-USA's 10% monetization cost.
-  - **Effect:** new-battery costs fall about 21% and EGS about 24.5% (not the full 27%).
-  - **Settings:** `ITC_RATE`, `ITC_STORAGE` and `ITC_GENERATORS`.
+- **Sunk cost of existing transmission.** PyPSA-USA charges every corridor its yearly construction payment on its *whole* capacity, so today's grid pays to be rebuilt every year (about $1.9 bn/yr at ReEDS costs). Existing plants pay only fixed O&M. We treat lines the same way: the construction cost of existing capacity is sunk, and left out of the total system cost and so out of the MGA budget. Existing lines then pay only the scenario's transmission O&M (below). New capacity pays its annualized capital cost (60 years at 4.4%, PyPSA-USA's values) plus O&M.
 - **Battery lifetime.** New batteries already have a 20-year lifetime (ATB). But PyPSA-USA gives today's batteries no build year and an infinite lifetime, so they never retire. We give existing batteries a 20-year life too.
   - **Build year:** PyPSA-USA merges plants by zone, so we use the latest in-service year of any Texas battery in its plant data. That's 2028; they were built 2010–2026, with proposed ones through 2028.
   - **Effect:** all of today's ~25.6 GW retires by 2048, before the 2050 model year.
@@ -36,6 +35,17 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
   - **Fix:** new EGS gets the 2030 profile, a fresh plant (average 0.84), moved to the 2050 calendar.
   - **Accuracy:** in full mode the method reproduces PyPSA-USA's own 2050 profile exactly. Light mode averages within each of its 30 time steps, a close approximation.
   - **Setting:** `EGS_PROFILE_YEAR`.
+
+### Scenario assumptions (`SCENARIO` in `analysis.py`)
+
+- **Transmission capital cost** (`tx_capex_multiplier`, currently 1.5). New lines cost each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) times this multiplier.
+  - **At 1.0 (ReEDS as is):** $1,444–2,423/MW-km, median $2,212.
+  - **At 1.5:** $2,170–3,630/MW-km, median about $3,320.
+- **Transmission fixed O&M** (`tx_fom`, currently 1.5%/yr). It applies to all lines, existing and new. That's the value [ReEDS](https://reeds-model.github.io/ReEDS/model_documentation.html) uses for all transmission, and the Danish Energy Agency value in [PyPSA technology-data](https://github.com/PyPSA/technology-data/blob/master/inputs/manual_input.csv). PyPSA-USA itself has none.
+- **Storage and geothermal tax credit.** The One Big Beautiful Bill Act (2025) kept the IRA's §45Y/§48E credits for storage and geothermal, but phases them out for projects that begin construction after 2033 (75% in 2034, 50% in 2035, none from 2036) ([Pierce Atwood](https://www.pierceatwood.com/alerts/congress-phases-out-energy-tax-credits), [Kirkland](https://www.kirkland.com/publications/kirkland-alert/2025/08/one-big-beautiful-bill-act-brings-big-changes-to-green-energy-tax-credits)). Our 2050 build year would get nothing under the law as written. So a credit here is a **counterfactual policy case**. The current choice is the 30% base §48E ITC, kept indefinitely for new batteries (all durations) and new EGS.
+  - **Investment only:** PyPSA-USA's `itc_modifier` would cut a plant's whole yearly cost, fixed O&M included, so we keep it at 0. Instead `corrections.py` cuts only the investment part, after PyPSA-USA's 10% monetization cost.
+  - **Effect:** new-battery costs fall about 21% and EGS about 24.5% (not the full 27%).
+  - **Settings:** `itc_rate` and `itc_technologies` (batteries and EGS only).
 
 ## Setup
 
@@ -93,7 +103,7 @@ results/<mode>/
   cache/                          one .pkl per solve, shared by all runs (not committed)
 ```
 
-The run name is `--run-name` (`RUN_NAME=` for `run_full.sh`); it defaults to the date and time. `analysis.py` refuses to reuse a run folder unless you pass `--overwrite`. A solve's cache key covers the network file, `corrections.VERSION`, the summary format (`model.SUMMARY_VERSION`), the solver and its options, and the MGA target and slack. So a new run reuses only solves that would come out identical, and redraws in about a minute if nothing changed.
+The run name is `--run-name` (`RUN_NAME=` for `run_full.sh`); it defaults to the date and time. `analysis.py` refuses to reuse a run folder unless you pass `--overwrite`. A solve's cache key covers the network file, `corrections.VERSION`, the `SCENARIO` values, the summary format (`model.SUMMARY_VERSION`), the solver and its options, and the MGA target and slack. So a new run reuses only solves that would come out identical, and redraws in about a minute if nothing changed.
 
 PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in `pypsa-usa/workflow/` link to `$SCRATCH/ercot-system-planning/pypsa-usa-workflow/`. Everything there can be downloaded or rebuilt again.
 
@@ -104,7 +114,7 @@ PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
 | `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
-| `corrections.py` | Our corrections to PyPSA-USA's network (Panhandle corridors, gas running costs, transmission costs, storage/geothermal tax credit, battery lifetime, EGS availability) |
+| `corrections.py` | Our changes to PyPSA-USA's network: data fixes, and the code for the scenario assumptions set in `analysis.py` |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |

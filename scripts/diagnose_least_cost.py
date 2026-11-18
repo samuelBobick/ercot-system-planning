@@ -37,7 +37,7 @@ def table(df):
 
 def diagnose(mode):
     path = build_network(a.PYPSA_USA, a.PYPSA_USA_SETTINGS, a.TRANSMISSION, a.TIME_OPTS[mode], build=(mode == "light"))
-    study = Study(PyPSAUSA(a.PYPSA_USA, path), a.SOLVER[mode], Path("results") / mode / "cache")
+    study = Study(PyPSAUSA(a.PYPSA_USA, path, a.SCENARIO), a.SOLVER[mode], Path("results") / mode / "cache")
     n = study.base()
     n.export_to_netcdf(SOLVED / f"least_cost_{mode}_{NAME}.nc")
     g, s = n.generators, n.storage_units
