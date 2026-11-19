@@ -64,8 +64,10 @@ SCENARIO = {
     "tx_fom": 0.015,                     # transmission fixed O&M, fraction of capital cost per year (ReEDS, DEA: 1.5%)
     "itc_rate": 0.30,                    # investment tax credit for itc_technologies (sec. 48E base 30%; 0 = none)
     "itc_technologies": [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)] + ["EGS"],   # batteries and EGS only
-    "gas_lifetime": 40,                  # years, existing CCGT/OCGT, applied per plant (None = PyPSA-USA's merged units, 55 yr)
-    "coal_lifetime": 40,                 # years, existing coal, applied per plant (None = PyPSA-USA's merged units, 70 yr)
+    # existing-fleet lifetimes, years (CCGT/OCGT/steam/coal/oil applied per plant). NREL ATB 2024 technical life;
+    # gas/oil steam turbines from ReEDS. None = PyPSA-USA's merged units and lifetimes (gas 55, coal 70).
+    "lifetimes": {"onwind": 30, "solar": 30, "battery": 15, "CCGT": 30, "OCGT": 30, "coal": 30, "nuclear": 60,
+                  "gas_steam": 50, "oil": 50, "biomass": 45, "hydro": 100},
 }
 
 FOCUSES = ["transmission", "battery", "EGS"]   # section 3 is drawn for each of these
