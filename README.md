@@ -27,10 +27,10 @@ Every run's `run_settings.yaml` records both: `scenario:` and `data_fixes:`. The
 
   We set every CCGT and OCGT, existing and new, to that formula using PyPSA-USA's own fields. New plants use their zone's existing gas price and variable O&M. Result: CCGT about $25–26/MWh and OCGT about $46–50/MWh everywhere. Coal had the same mismatch, $4–8/MWh too low (North $23.4 against $29.1 from its own fuel price), and gets the same formula: $25–35/MWh.
 - **Sunk cost of existing transmission.** PyPSA-USA charges every corridor its yearly construction payment on its *whole* capacity, so today's grid pays to be rebuilt every year (about $1.9 bn/yr at ReEDS costs). Existing plants pay only fixed O&M. We treat lines the same way: the construction cost of existing capacity is sunk, and left out of the total system cost and so out of the MGA budget. Existing lines then pay only the scenario's transmission O&M (below). New capacity pays its annualized capital cost (60 years at 4.4%, PyPSA-USA's values) plus O&M.
-- **Battery lifetime.** New batteries already have a 20-year lifetime (ATB). But PyPSA-USA gives today's batteries no build year and an infinite lifetime, so they never retire. We give existing batteries a 20-year life too.
+- **Battery lifetime.** New batteries already have a 20-year lifetime (ATB). But PyPSA-USA gives today's batteries no build year and an infinite lifetime, so they never retire. We give existing batteries a build year and the 20-year life. The scenario's `lifetimes` can override that lifetime; it's currently 15 years, from ATB.
   - **Build year:** PyPSA-USA merges plants by zone, so we use the latest in-service year of any Texas battery in its plant data. That's 2028; they were built 2010–2026, with proposed ones through 2028.
-  - **Effect:** all of today's ~25.6 GW retires by 2048, before the 2050 model year.
-  - **Setting:** `BATTERY_LIFETIME`.
+  - **Effect:** all of today's ~25.6 GW retires before 2050: by 2048 with 20 years, by 2043 with 15.
+  - **Setting:** `BATTERY_LIFETIME` (default), or `lifetimes["battery"]` in the scenario.
 - **EGS availability.** PyPSA-USA's EGS data gives hourly availability for 2030, 2040 and 2050, averaging 0.84, 0.79 and 0.27, with a deep summer dip by 2050. A plant built in 2050 got the 2050 profile: about a third of a new plant's output, most likely a plant whose reservoir has already cooled.
   - **Fix:** new EGS gets the 2030 profile, a fresh plant (average 0.84), moved to the 2050 calendar.
   - **Accuracy:** in full mode the method reproduces PyPSA-USA's own 2050 profile exactly. Light mode averages within each of its 30 time steps, a close approximation.
