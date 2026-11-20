@@ -54,8 +54,8 @@ SOLVER = {"light": dict(solver_name="highs", log_to_console=False),
 SOLVER["hourly"] = SOLVER["full"]        # hourly: same Gurobi settings, ~3x the model size of full
 
 # TODO: check out lit review, slack should likely be VERY low
-MAIN_SLACK = 0.01                        # slack for main result (in the research question we wrote 5%, feel free to toggle)
-SLACKS     = [0.0001, 0.001, 0.0025, 0.005, 0.01]   # sweep of slacks
+MAIN_SLACK = 0.01                        # slack for main result (in the research question we wrote 5%); --main-slack overrides
+SLACKS     = [0.0001, 0.001, 0.0025, 0.005, 0.01, 0.03, 0.05]   # sweep of slacks (section 3)
 
 # Scenario assumptions applied by corrections.py on top of PyPSA-USA (see its docstring and the README).
 # They're recorded in each run's run_settings.yaml and are part of the solve-cache key.
@@ -327,6 +327,7 @@ def analysis(study, usa, mode, run_name, overwrite=False):
 
 
 def main():
+    global MAIN_SLACK
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--mode", choices=list(TIME_OPTS), default="light")
     p.add_argument("--build-only", action="store_true", help="build PyPSA-USA's network and stop")
@@ -335,10 +336,13 @@ def main():
     p.add_argument("--task-from-array", action="store_true", help="take --task from $SLURM_ARRAY_TASK_ID")
     p.add_argument("--ntasks", type=int, default=1)
     p.add_argument("--cores", type=int, default=4, help="Snakemake cores for the network build")
+    p.add_argument("--main-slack", type=float, help=f"slack for sections 2, 4 and 5 (default MAIN_SLACK = {MAIN_SLACK})")
     p.add_argument("--run-name", default=datetime.now().strftime("%Y-%m-%d_%H%M"),
                    help="folder name under results/<mode>/runs/ (default: date and time)")
     p.add_argument("--overwrite", action="store_true", help="replace an existing run folder's report")
     a = p.parse_args()
+    if a.main_slack is not None:
+        MAIN_SLACK = a.main_slack
     if a.task_from_array:
         a.task = int(os.environ["SLURM_ARRAY_TASK_ID"])
 
