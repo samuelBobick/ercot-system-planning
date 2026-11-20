@@ -1,0 +1,14 @@
+,min,max
+CCGT,8.1,63.1
+CCGT-95CCS,0.0,13.5
+EGS,0.0,3.4
+OCGT,0.0,38.7
+SMR,0.0,7.6
+coal,0.0,2.8
+hydrogen_ct,0.0,23.4
+nuclear,0.0,4.9
+offwind_floating,0.0,2.8
+onwind,43.4,90.4
+solar,0.0,53.2
+battery,0.3,46.8
+transmission (TW-km),0.0,4.1
