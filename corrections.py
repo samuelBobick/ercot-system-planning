@@ -105,6 +105,14 @@ lifetimes, which set how their capital cost is annualized.
     PyPSA-USA's, or 2028 for batteries, see the data fix above).
 None leaves PyPSA-USA's lifetimes and merged units as they are.
 
+Planning reserve margin (scenario key prm)
+------------------------------------------
+Not a change to the network: with prm set, pypsa_usa.PyPSAUSA adds PyPSA-USA's own ERM constraint
+(scripts/opts/reserves.py, add_ERM_constraints) at solve time, for region "all" (every bus) with that margin.
+In every snapshot each bus must balance (1 + prm) x its demand with generators at their availability
+(p_max_pu x capacity), storage backed by its own reserve state of charge, and flows on the lines and links.
+None leaves it off (PyPSA-USA's default for these runs).
+
 Storage and geothermal investment tax credit (scenario keys itc_rate, itc_technologies)
 -------------------------------------------------------------------------------------
 The One Big Beautiful Bill Act (2025) kept the IRA's tech-neutral credits (sec. 45Y/48E) for energy
@@ -133,7 +141,8 @@ MMBTU_PER_MWH = 3.412
 TX_ANNUITY = (60, 0.044)               # PyPSA-USA's transmission recovery period and WACC (cluster_network.add_itls)
 ITC_MONETIZATION = 0.10                # share of a credit lost to monetization (PyPSA-USA's apply_itc default)
 NO_SCENARIO = dict(tx_capex_multiplier=1.0, tx_fom=0.0, itc_rate=0.0, itc_technologies=[],   # PyPSA-USA's own
-                   lifetimes=None)                                                          # costs and plant ages
+                   lifetimes=None,                                                          # costs and plant ages,
+                   prm=None)                                                                # no reserve margin
 SPLIT_CARRIERS = ["CCGT", "OCGT", "coal", "oil"]     # merged units split by per-plant age
 STEAM = "Natural Gas Steam Turbine"                  # EIA technology_description that gets lifetimes["gas_steam"]
 ZONE_SHAPES = Path(__file__).resolve().parent / "data" / "zone_shapes.geojson"
