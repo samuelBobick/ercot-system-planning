@@ -59,6 +59,12 @@ Every run's `run_settings.yaml` records both: `scenario:` and `data_fixes:`. The
   - **Effect** (in service in 2050): CCGT 4.7 GW of 47.0, OCGT and steam 6.5 of 25.9, coal 0 of 13.8, nuclear 2.4 of 5.1, wind 2.5 of 42.7, solar 49.4 of 49.8, batteries 0 of 25.6.
   - **Caveat:** ATB's 30 years for gas and coal is a design life. Real US plants often run 40–60 years, so this case retires the fossil fleet early.
   - **Setting:** `lifetimes = None` keeps PyPSA-USA's merged units and lifetimes (gas 55, coal 70).
+- **Planning reserve margin** (`prm`, currently 10%). This uses PyPSA-USA's own energy-backed reserve constraint (`ERM`), across all of Texas. In every time step, each zone has to cover 110% of its demand from:
+  - generators at their availability;
+  - batteries backed by their own reserve stored energy;
+  - imports over the lines.
+
+  10% matches ERCOT's market-equilibrium reserve margin, 10.25% in the [Brattle/Astrapé 2018 study](https://www.ercot.com/files/docs/2019/01/23/2018_12_20_ERCOT_MERM_Report_Final.pdf); ERCOT's actual planning margins were 8.6% for summer 2019 and 10.6% for summer 2020. Applying it in every time step is stricter than ERCOT's peak-hour accounting. `None` turns it off; without it, the least-cost solution's tightest hour has about a 0.3% margin.
 - **Storage and geothermal tax credit.** The One Big Beautiful Bill Act (2025) kept the IRA's §45Y/§48E credits for storage and geothermal, but phases them out for projects that begin construction after 2033 (75% in 2034, 50% in 2035, none from 2036) ([Pierce Atwood](https://www.pierceatwood.com/alerts/congress-phases-out-energy-tax-credits), [Kirkland](https://www.kirkland.com/publications/kirkland-alert/2025/08/one-big-beautiful-bill-act-brings-big-changes-to-green-energy-tax-credits)). Our 2050 build year would get nothing under the law as written. So a credit here is a **counterfactual policy case**. The current choice is the 30% base §48E ITC, kept indefinitely for new batteries (all durations) and new EGS.
   - **Investment only:** PyPSA-USA's `itc_modifier` would cut a plant's whole yearly cost, fixed O&M included, so we keep it at 0. Instead `corrections.py` cuts only the investment part, after PyPSA-USA's 10% monetization cost.
   - **Effect:** new-battery costs fall about 21% and EGS about 24.5% (not the full 27%).

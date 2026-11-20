@@ -68,6 +68,9 @@ SCENARIO = {
     # gas/oil steam turbines from ReEDS. None = PyPSA-USA's merged units and lifetimes (gas 55, coal 70).
     "lifetimes": {"onwind": 30, "solar": 30, "battery": 15, "CCGT": 30, "OCGT": 30, "coal": 30, "nuclear": 60,
                   "gas_steam": 50, "oil": 50, "biomass": 45, "hydro": 100},
+    # planning reserve margin, fraction (None = off): PyPSA-USA's energy-backed ERM constraint, every snapshot,
+    # Texas-wide. 10% ~ ERCOT's market-equilibrium reserve margin (Brattle/Astrape 2018: 10.25%)
+    "prm": 0.10,
 }
 
 FOCUSES = ["transmission", "battery", "EGS"]   # section 3 is drawn for each of these

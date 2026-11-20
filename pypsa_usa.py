@@ -4,6 +4,7 @@ Nothing in this file is a modeling choice. The network, its data and its constra
 all come from PyPSA-USA; this file only runs PyPSA-USA's workflow and calls its code.
 Our own corrections to the network live in corrections.py and are applied on load.
 """
+import copy
 import corrections
 import json
 import os
@@ -78,6 +79,11 @@ class PyPSAUSA:
         self.network_file = self.path.name
         self.config = pypsa.Network(self.path).meta              # PyPSA-USA config used to build this network
         self.opts = [o for o in self.config["wildcards"]["opts"].split("-") if o]
+        prm = (scenario or {}).get("prm")
+        if prm is not None:          # reserve margin: PyPSA-USA's own ERM constraint, Texas-wide ("all" buses)
+            self.opts = [o for o in self.opts if o != "ERM"] + ["ERM"]
+            self.config = copy.deepcopy(self.config)
+            self.config["electricity"]["erm"] = {"all": float(prm)}
         sys.path.insert(0, str(self.workflow / "scripts"))
         import solve_network                                     # PyPSA-USA's own solve code
         self._solve = solve_network
