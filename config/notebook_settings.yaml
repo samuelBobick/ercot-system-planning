@@ -38,7 +38,7 @@ renewable_scenarios:
 - rcp85cooler
 costs:
   atb:
-    scenario: Moderate
+    scenario: Advanced
     model_case: Market
   aeo:
     scenario: reference
