@@ -109,7 +109,7 @@ PYPSA_USA_SETTINGS = {
     "renewable_scenarios": ["rcp85cooler"],  # GODEEEP climate: historical (data on Sherlock only) | rcp45cooler | rcp45hotter | rcp85cooler | rcp85hotter (default: rcp85cooler)
     # Currently using NLR annual technology baseline https://atb.nlr.gov/
     "costs": {
-        "atb": {"scenario": "Moderate",      # NREL ATB: Advanced | Moderate | Conservative (default: Moderate)
+        "atb": {"scenario": "Advanced",      # NREL ATB: Advanced | Moderate | Conservative (default: Moderate)
                 "model_case": "Market"},     # Market | R&D (default: Market)
         "aeo": {"scenario": "reference"},    # EIA AEO fuel prices: reference | high | low (default: reference)
         "social_discount_rate": 0.02,        # fraction (default: 0.02)

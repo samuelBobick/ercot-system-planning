@@ -5,7 +5,8 @@
 #   3. render:     analysis.py with everything cached: figures, tables and report.md in results/full/
 # Every solve is cached, so rerunning this after a failure only redoes what's missing.
 #
-#   RUN_NAME=my-run bash scripts/run_full.sh [N_SINGLE] [N_DIRECTIONS] [TIME_PER_TASK]
+#   RUN_NAME=my-run [AFTER=<jobid>] bash scripts/run_full.sh [N_SINGLE] [N_DIRECTIONS] [TIME_PER_TASK]
+# AFTER: start only once that job (e.g. a network rebuild) has finished successfully.
 # Figures and tables go to results/full/runs/$RUN_NAME/ (default: date and time); earlier runs are kept.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,7 +19,8 @@ MAXPAR=12              # concurrent tasks: each holds a token from Stanford's sh
 COMMON=(--partition=serc --cpus-per-task=8 --mem=48G --output=logs/%x-%A_%a.out)
 STAGE=scripts/full_stage.sbatch
 
-j1=$(sbatch --parsable "${COMMON[@]}" --job-name=ercot-single --time=$T --array=0-$((N1 - 1))%$MAXPAR \
+AFTER_DEP=${AFTER:+--dependency=afterok:$AFTER}
+j1=$(sbatch --parsable "${COMMON[@]}" $AFTER_DEP --job-name=ercot-single --time=$T --array=0-$((N1 - 1))%$MAXPAR \
      $STAGE --stage single --task-from-array --ntasks $N1)
 j2=$(sbatch --parsable "${COMMON[@]}" --job-name=ercot-dirs --time=$T --array=0-$((N2 - 1))%$MAXPAR \
      --dependency=afterok:$j1 \
