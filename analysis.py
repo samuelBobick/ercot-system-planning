@@ -60,7 +60,7 @@ SLACKS     = [0.0001, 0.001, 0.0025, 0.005, 0.01, 0.03, 0.05]   # sweep of slack
 # Scenario assumptions applied by corrections.py on top of PyPSA-USA (see its docstring and the README).
 # They're recorded in each run's run_settings.yaml and are part of the solve-cache key.
 SCENARIO = {
-    "tx_capex_multiplier": 1.5,          # new-transmission capital cost = ReEDS corridor cost x this (1.0 = ReEDS as is)
+    "tx_capex_multiplier": 1.0,          # new-transmission capital cost = ReEDS corridor cost x this (1.0 = ReEDS as is)
     "tx_fom": 0.015,                     # transmission fixed O&M, fraction of capital cost per year (ReEDS, DEA: 1.5%)
     "itc_rate": 0.30,                    # investment tax credit for itc_technologies (sec. 48E base 30%; 0 = none)
     "itc_technologies": [f"{h}hr_battery_storage" for h in (2, 4, 6, 8, 10)] + ["EGS"],   # batteries and EGS only
