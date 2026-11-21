@@ -39,7 +39,7 @@ Every run's `run_settings.yaml` records both: `scenario:` and `data_fixes:`. The
 
 ### Scenario assumptions (`SCENARIO` in `analysis.py`)
 
-- **Transmission capital cost** (`tx_capex_multiplier`, currently 1.5). New lines cost each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) times this multiplier.
+- **Transmission capital cost** (`tx_capex_multiplier`, currently 1.0, ReEDS as is; runs 2026-11-13 to 2026-11-20 used 1.5). New lines cost each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) times this multiplier.
   - **At 1.0 (ReEDS as is):** $1,444–2,423/MW-km, median $2,212.
   - **At 1.5:** $2,170–3,630/MW-km, median about $3,320.
 - **Transmission fixed O&M** (`tx_fom`, currently 1.5%/yr). It applies to all lines, existing and new. That's the value [ReEDS](https://reeds-model.github.io/ReEDS/model_documentation.html) uses for all transmission, and the Danish Energy Agency value in [PyPSA technology-data](https://github.com/PyPSA/technology-data/blob/master/inputs/manual_input.csv). PyPSA-USA itself has none.

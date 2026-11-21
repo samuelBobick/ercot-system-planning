@@ -14,14 +14,14 @@ os.chdir(Path(__file__).resolve().parents[1])
 import pandas as pd
 import analysis as a
 from model import Study
-from plots import label
+from plots import corridor_label, label
 from pypsa_usa import PyPSAUSA, build_network
 
 p = argparse.ArgumentParser(); p.add_argument("modes", nargs="+"); p.add_argument("--name", default=datetime.now().strftime("%Y-%m-%d_%H%M") + "_resolution")
 args = p.parse_args()
 out = Path("results/diagnostics"); out.mkdir(parents=True, exist_ok=True)
 assert not (out / f"{args.name}.md").exists(), "pick another --name"
-rows, zones, md = {}, {}, [f"# Least cost by time resolution ({args.name})\n"]
+rows, zones, corr, md = {}, {}, {}, [f"# Least cost by time resolution ({args.name})\n"]
 for mode in args.modes:
     path = build_network(a.PYPSA_USA, a.PYPSA_USA_SETTINGS, a.TRANSMISSION, a.TIME_OPTS[mode], build=False)
     assert path.exists(), f"build the {mode} network first: analysis.py --mode {mode} --build-only"
@@ -32,10 +32,14 @@ for mode in args.modes:
                                                                   "CO2 (Mt/yr)": lc["co2"], "new transmission (TW-km)": lc["tx_twkm"]}),
                                                        lc["new"].add_prefix("new "), lc["kept"].add_prefix("kept ")])
     zones[mode] = lc["new_by_zone"].sum(axis=1).rename(index=label)
+    corr[mode] = lc["tx"].rename(index=corridor_label)
 t = pd.DataFrame(rows).round(2)
 z = pd.DataFrame(zones).round(2)
-print(t.to_string()); print(z.to_string())
+c = pd.DataFrame(corr).round(2)
+c = c[c.abs().sum(axis=1) > 0.005]
+print(t.to_string()); print(z.to_string()); print(c.to_string())
 md += ["```\n" + t.to_string() + "\n```\n", "New capacity by zone (GW):\n", "```\n" + z.to_string() + "\n```\n",
+       "New transmission by corridor (GW):\n", "```\n" + (c.to_string() if len(c) else "none") + "\n```\n",
        f"Peak memory of this process: {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB\n"]
 (out / f"{args.name}.md").write_text("\n".join(md))
 print("wrote", out / f"{args.name}.md")
