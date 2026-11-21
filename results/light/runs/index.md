@@ -12,3 +12,4 @@
 | [2026-11-19_atb-lifetimes](2026-11-19_atb-lifetimes/report.md) | 2026-11-19T10:38:19 | 02190a4 | 14.36 | 22.0 | 2.12 |
 | [2026-11-19_atb-advanced](2026-11-19_atb-advanced/report.md) | 2026-11-19T18:15:18 | ffdef77-dirty | 12.86 | 17.9 | 2.31 |
 | [2026-11-19_prm-10](2026-11-19_prm-10/report.md) | 2026-11-19T22:16:27 | bc41bfb | 13.64 | 15.9 | 2.31 |
+| [2026-11-20_core-techs_slack-5](2026-11-20_core-techs_slack-5/report.md) | 2026-11-20T17:56:10 | 8bb6f57 | 13.64 | 15.8 | 2.31 |
