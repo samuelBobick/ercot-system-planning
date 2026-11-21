@@ -54,7 +54,7 @@ SOLVER = {"light": dict(solver_name="highs", log_to_console=False),
 SOLVER["hourly"] = SOLVER["full"]        # hourly: same Gurobi settings, ~3x the model size of full
 
 # TODO: check out lit review, slack should likely be VERY low
-MAIN_SLACK = 0.01                        # slack for main result (in the research question we wrote 5%); --main-slack overrides
+MAIN_SLACK = 0.05                        # slack for main result (research question: 5%); --main-slack overrides
 SLACKS     = [0.0001, 0.001, 0.0025, 0.005, 0.01, 0.03, 0.05]   # sweep of slacks (section 3)
 
 # Scenario assumptions applied by corrections.py on top of PyPSA-USA (see its docstring and the README).
@@ -100,8 +100,8 @@ PYPSA_USA_SETTINGS = {
         "retirement": "economic",            # economic | technical (default: economic)
         "honor_planned_retirements": True,   # retire units at their EIA planned dates: True | False (default: True)
         "extendable_carriers": {             # technologies the model is allowed to build
-            "Generator": ["solar", "onwind", "offwind_floating", "OCGT", "CCGT", "CCGT-95CCS",
-                          "coal", "nuclear", "hydrogen_ct",
+            # not offered (2026-11-20): offwind_floating, CCGT-95CCS (gas with CCS), coal (no new coal), hydrogen_ct
+            "Generator": ["solar", "onwind", "OCGT", "CCGT", "nuclear",
                           "SMR",             # small modular reactor (ATB "Nuclear - Small"), buildable in every zone
                           "EGS"],            # EGS = enhanced geothermal system
             "StorageUnit": ["2hr_battery_storage", "4hr_battery_storage", "6hr_battery_storage",   # every duration ATB has costs for
