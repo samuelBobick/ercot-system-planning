@@ -35,7 +35,7 @@ def build_network(workflow, settings, ll, opts, cores=4, build=True):
     """
     workflow = Path(workflow).resolve()
     study = yaml.safe_load(STUDY_CONFIG.read_text())
-    name = study["run"]["name"]
+    name = settings.get("run", {}).get("name", study["run"]["name"])   # notebook settings may set their own run
     sc = {**study.get("scenario", {}), **settings.get("scenario", {})}   # notebook wins, as in Snakemake
     target = (Path("resources") / name / "networks" / sc["interconnect"][0]
               / f"elec_s{sc['simpl'][0]}_c{sc['clusters'][0]}_ec_l{ll}_{opts}.nc")

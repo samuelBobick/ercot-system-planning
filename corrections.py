@@ -27,6 +27,28 @@ We add the missing corridors back as PyPSA-USA-style _fwd/_rev AC links:
     (calibrate_tamu_transmission_capacity)
   - cost/efficiency/lifetime formulas: copied from PyPSA-USA's add_itls (cluster_network.py)
 
+Lines of the TAMU (physical-line) network
+-----------------------------------------
+With model_topology.transmission_network: tamu, PyPSA-USA clusters its synthetic physical grid (elec_s{simpl}.nc)
+into N nodes inside the ReEDS zones and keeps AC lines between them, then calibrates them to ReEDS
+(calibrate_tamu_transmission_capacity in cluster_network.py). That calibration keys every clustered line by
+the ReEDS zones of its two ends and deletes every line whose key isn't a ReEDS interface -- i.e. every line
+between two nodes in the SAME zone, which is all the extra detail a finer network is for -- and gives each
+remaining line crossing a zone boundary the WHOLE interface limit, however many lines cross it.
+We rebuild the clustered lines from PyPSA-USA's own pre-clustering lines and busmap instead:
+  - every physical line of elec_s{simpl}.nc whose ends are in different model nodes is kept, and lines are
+    aggregated per node pair as PyPSA's clustering does (s_nom and b summed, x and r in parallel);
+  - lines crossing a ReEDS interface (ReEDS's ITL file, the one PyPSA-USA calibrates with) are scaled together
+    so their total s_nom is the ReEDS limit / s_max_pu -- PyPSA-USA's own s_nom <-> ReEDS-MW conversion --
+    split in proportion to their physical ratings, with x and r scaled inversely (more conductors);
+  - lines inside a zone, and across a boundary ReEDS has no limit for (the Panhandle, see above), keep their
+    physical ratings;
+  - length: haversine distance between the nodes x lines.length_factor, capital cost: PyPSA-USA's
+    HVAC-overhead cost per MW-km (ATB, $1,541/MW-km overnight on s_nom; ~$2,200 per usable MW-km at s_max_pu
+    0.7), as PyPSA-USA prices TAMU lines. Other columns (extendability, s_max_pu, build year, ...) are PyPSA-USA's.
+Lines are named "<node>||<node>" like the ReEDS corridors. The sunk-cost and O&M treatment below applies to them
+as to corridor links (per MW of s_nom). A ReEDS-topology network has no lines and is left as it is.
+
 Gas and coal running costs (all zones: CCGT, OCGT, coal)
 --------------------------------------------------------
 PyPSA-USA's gas marginal costs don't follow from its own fuel prices. Every gas plant carries a fuel_cost
@@ -44,7 +66,7 @@ where the zone has none. Result: CCGT ~$25-26/MWh and OCGT ~$46-50/MWh everywher
 mismatch, ~$4-8/MWh below its own fuel_cost (e.g. North $23.4 vs $29.1), and gets the same formula
 (coal ~$25-35/MWh).
 
-Sunk cost of existing transmission (all corridors)
+Sunk cost of existing transmission (all corridors; TAMU lines too)
 --------------------------------------------------
 PyPSA-USA charges each corridor link its annualized *construction* cost on its whole capacity, so
 today's grid pays to be rebuilt every year (~$1.9 bn/yr), while existing plants pay only fixed O&M.
@@ -95,7 +117,8 @@ lifetimes, which set how their capital cost is annualized.
   - CCGT, OCGT (incl. gas steam), coal, oil: PyPSA-USA merges each zone's plants into one unit with their
     capacity-weighted mean build year (and 55 / 70-year lives), so a zone's 1960s steam units and 2010s peakers
     age out together, at the mean. We split each merged unit by PyPSA-USA's plant data (EIA, existing and
-    proposed plants, assigned to zones by location with data/zone_shapes.geojson) into the plants that are past
+    proposed plants, assigned to zones by location with data/zone_shapes.geojson, or to the nodes of a TAMU
+    network with its clustered onshore regions) into the plants that are past
     their own lifetime by the model year -- build year + lifetime <= model year, or an EIA planned retirement
     before it -- and those that aren't. A plant's lifetime is lifetimes["gas_steam"] for "Natural Gas Steam
     Turbine", else lifetimes[its carrier]. Each part gets its plants' share of the unit's capacity and their
@@ -149,7 +172,8 @@ ZONE_SHAPES = Path(__file__).resolve().parent / "data" / "zone_shapes.geojson"
 BATTERY_LIFETIME = 20                  # years, existing batteries (new ones already have 20 in PyPSA-USA)
 EGS_PROFILE_YEAR = 2030                # EGS supply-curve year whose profile new EGS gets (fresh reservoir)
 COST_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_distance_cost_500kVac_ba.csv"
-VERSION = "panhandle-corridors-v1+fuel-mc-from-fuel-cost-v2+lifetimes-v1+tx-sunk-v2+itc-investment-only-v2+battery-life20-v1+egs-profile2030-v1"     # part of the result-cache key: bump when this file changes results
+ITL_FILE = "repo_data/ReEDS_Constraints/transmission/transmission_capacity_init_AC_ba_NARIS2024.csv"   # TAMU calibration
+VERSION = "panhandle-corridors-v1+fuel-mc-from-fuel-cost-v2+lifetimes-v1+tx-sunk-v2+itc-investment-only-v2+battery-life20-v1+egs-profile2030-v1+tamu-lines-v1"     # part of the result-cache key: bump when this file changes results
 
 
 def missing_panhandle_corridors(workflow, network_path, n):
@@ -207,6 +231,70 @@ def add_panhandle_corridors(n, workflow, network_path):
     return add
 
 
+def rebuild_tamu_lines(n, workflow, network_path):
+    """TAMU network: replace PyPSA-USA's calibrated lines with its physical lines per node pair, scaled to the
+    ReEDS limits across zone boundaries (in place). Returns one row per new line."""
+    from _helpers import calculate_annuity                             # PyPSA-USA's (on sys.path via PyPSAUSA)
+
+    if n.lines.empty or n.meta.get("_tamu_lines"):
+        return pd.DataFrame()
+    workflow, network_path = Path(workflow), Path(network_path)
+    resources = network_path.parents[2]                                 # resources/<run>/networks/<interconnect>/
+    w = n.meta["wildcards"]
+    s = pypsa.Network(network_path.parent / f"elec_s{w['simpl']}.nc")             # pre-clustering network
+    busmap = pd.read_csv(resources / "busmaps" / network_path.parent.name /
+                         f"busmap_s{w['simpl']}_{w['clusters']}.csv", index_col=0).squeeze("columns").astype(str)
+    busmap.index = busmap.index.astype(str)
+    s_max_pu, length_factor = n.meta["lines"]["s_max_pu"], n.meta["lines"]["length_factor"]
+    assert set(busmap) == set(n.buses.index), "busmap doesn't match the network's nodes"
+
+    l = s.lines.copy()
+    zone = s.buses.reeds_zone
+    l["c0"], l["c1"] = l.bus0.map(busmap), l.bus1.map(busmap)
+    l = l[l.c0 != l.c1]                                                  # lines inside one node disappear
+    z0, z1 = l.bus0.map(zone), l.bus1.map(zone)
+    l["interface"] = ["||".join(sorted(p)) if p[0] != p[1] else "" for p in zip(z0, z1)]
+    itl = pd.read_csv(workflow / ITL_FILE)
+    itl.columns = itl.columns.str.lower()
+    itl["interface"] = ["||".join(sorted(p)) for p in zip(itl.r, itl.rr)]
+    itl_s_nom = (np.maximum(itl.mw_f0, itl.mw_r0) / s_max_pu).groupby(itl.interface).max()
+    physical = l.s_nom.groupby(l.interface).sum()
+    calibrated = physical.index.isin(itl_s_nom.index) & (physical.index != "")
+    factor = (itl_s_nom.reindex(physical.index) / physical).where(calibrated, 1.0)
+    l["factor"] = l.interface.map(factor)
+    in_network = itl.r.isin(zone.values) & itl.rr.isin(zone.values) & (np.maximum(itl.mw_f0, itl.mw_r0) > 0)
+    missing = set(itl.interface[in_network]) - set(physical.index)
+    assert not missing, f"ReEDS interfaces with no physical line in the network: {sorted(missing)}"
+
+    l["s_nom"], l["b"], l["g"] = l.s_nom * l.factor, l.b * l.factor, l.g * l.factor
+    l["x"], l["r"] = l.x / l.factor, l.r / l.factor
+    pair = ["||".join(sorted(p)) for p in zip(l.c0, l.c1)]
+    agg = l.groupby(pair).agg(s_nom=("s_nom", "sum"), b=("b", "sum"), g=("g", "sum"),
+                              x=("x", lambda v: 1 / (1 / v).sum()), r=("r", lambda v: 1 / (1 / v).sum()),
+                              physical_s_nom=("s_nom", lambda v: (v / l.loc[v.index, "factor"]).sum()),
+                              n_lines=("s_nom", "size"))
+    b0, b1 = agg.index.str.split("||", regex=False).str[0], agg.index.str.split("||", regex=False).str[1]
+    xy = n.buses[["x", "y"]]
+    agg["bus0"], agg["bus1"] = b0, b1
+    agg["length"] = pypsa.geo.haversine_pts(xy.loc[b0].values, xy.loc[b1].values) * length_factor
+
+    t = n.lines.iloc[0]                                                  # PyPSA-USA's other line attributes
+    cost_per_km = (n.lines.capital_cost / n.lines.length).median()
+    assert np.allclose(n.lines.capital_cost / n.lines.length, cost_per_km), "lines priced differently per km"
+    keep = ["type", "carrier", "v_nom", "s_max_pu", "s_nom_extendable", "build_year", "lifetime",
+            "terrain_factor", "num_parallel"]
+    extension = t.s_nom_max - t.s_nom                                    # PyPSA-USA: s_nom + lines.max_extension
+    assert np.allclose(n.lines.s_nom_max - n.lines.s_nom, extension) and (n.lines.s_nom_min == n.lines.s_nom).all()
+    n.remove("Line", n.lines.index)
+    n.add("Line", agg.index, bus0=agg.bus0.values, bus1=agg.bus1.values, s_nom=agg.s_nom.values,
+          s_nom_min=agg.s_nom.values, s_nom_max=(agg.s_nom + extension).values,
+          x=agg.x.values, r=agg.r.values, b=agg.b.values, g=agg.g.values, length=agg.length.values,
+          capital_cost=(agg.length * cost_per_km).values, **{c: t[c] for c in keep if c in t.index})
+    n.meta["_tamu_lines"] = True
+    agg["overnight ($/MW-km)"] = cost_per_km / calculate_annuity(*TX_ANNUITY)
+    return agg
+
+
 def price_fuel(n):
     """Set every CCGT/OCGT/coal marginal cost to fuel_cost * 3.412 / efficiency + vom_cost (in place).
     Returns a table of old and new marginal costs."""
@@ -237,29 +325,40 @@ def price_fuel(n):
 
 
 def price_transmission(n, capex_multiplier, fom):
-    """Reprice corridor links (in place): capital cost x capex_multiplier; new capacity pays construction + O&M
-    (fom per year), existing capacity O&M only (its construction cost is sunk). Returns $/MW-km per corridor."""
+    """Reprice corridor links and lines (in place): capital cost x capex_multiplier; new capacity pays
+    construction + O&M (fom per year), existing capacity O&M only (its construction cost is sunk).
+    Returns $/MW-km per corridor (links: per MW of p_nom; lines: per MW of s_nom)."""
     from _helpers import calculate_annuity                             # PyPSA-USA's (on sys.path via PyPSAUSA)
 
-    if "sunk_capital_cost" in n.links:                                  # already applied
+    if "sunk_capital_cost" in n.links or "sunk_capital_cost" in n.lines:    # already applied
         return pd.DataFrame()
-    links = n.links.index[n.links.index.str.endswith(("_fwd", "_rev"))]
     annuity = calculate_annuity(*TX_ANNUITY)
+    lines = n.lines.index                                               # TAMU network (none with ReEDS zones)
+    line_capex = n.lines.capital_cost / annuity * capex_multiplier      # overnight $/MW of s_nom
+    n.lines["sunk_capital_cost"] = annuity * line_capex
+    n.lines["capital_cost"] = (annuity + fom) * line_capex
+    line_table = pd.DataFrame({"length (km)": n.lines.length, "overnight ($/MW-km)": line_capex / n.lines.length})
+    links = n.links.index[n.links.index.astype(str).str.endswith(("_fwd", "_rev"))]
     # PyPSA-USA: capital_cost = annuity * overnight $/MW / 2 per direction (the /2 splits it over fwd and rev)
     capex = n.links.loc[links, "capital_cost"] / annuity * capex_multiplier    # overnight $/MW, per direction
     n.links["sunk_capital_cost"] = 0.0
     n.links.loc[links, "capital_cost"] = (annuity + fom) * capex
     n.links.loc[links, "sunk_capital_cost"] = annuity * capex              # per MW of existing capacity
-    fwd = links[links.str.endswith("_fwd")]
-    return pd.DataFrame({"length (km)": n.links.loc[fwd, "length"],
-                         "overnight ($/MW-km)": 2 * capex[fwd] / n.links.loc[fwd, "length"]})
+    fwd = links[links.astype(str).str.endswith("_fwd")]
+    link_table = pd.DataFrame({"length (km)": n.links.loc[fwd, "length"],
+                               "overnight ($/MW-km)": 2 * capex[fwd] / n.links.loc[fwd, "length"]})
+    link_table.index = fwd.astype(str).str.removesuffix("_fwd")
+    return pd.concat([link_table, line_table.loc[lines]])
 
 
 def sunk_cost(n):
     """$/yr of construction cost on existing transmission that price_transmission() treats as sunk."""
-    if "sunk_capital_cost" not in n.links:
-        return 0.0
-    return float((n.links.sunk_capital_cost.fillna(0) * n.links.p_nom).sum())
+    total = 0.0
+    if "sunk_capital_cost" in n.links:
+        total += float((n.links.sunk_capital_cost.fillna(0) * n.links.p_nom).sum())
+    if "sunk_capital_cost" in n.lines:
+        total += float((n.lines.sunk_capital_cost.fillna(0) * n.lines.s_nom).sum())
+    return total
 
 
 def storage_geothermal_fom(n, workflow, carriers):
@@ -304,14 +403,26 @@ def apply_storage_geothermal_itc(n, workflow, rate, technologies):
     return pd.concat(rows)
 
 
-def plant_ages(workflow, carriers):
-    """Existing and proposed plants of `carriers` from PyPSA-USA's plant data, with model zone, build year and
-    planned retirement year."""
+def node_shapes(n, network_path):
+    """Shapes of the model's nodes ("name" = bus): the ReEDS zones, or a TAMU network's clustered onshore regions."""
+    if set(n.buses.index) <= {"p48", "p60", "p61", "p62", "p63", "p64", "p65", "p67"}:
+        return ZONE_SHAPES
+    network_path = Path(network_path)
+    w = n.meta["wildcards"]
+    return (network_path.parents[2] / "geospatial" / network_path.parent.name /
+            f"regions_onshore_s{w['simpl']}_{w['clusters']}.geojson")
+
+
+def plant_ages(workflow, carriers, shapes=ZONE_SHAPES):
+    """Existing and proposed plants of `carriers` from PyPSA-USA's plant data, with model zone (the shape in
+    `shapes` they're in), build year and planned retirement year."""
     import geopandas as gpd
 
     p = pd.read_csv(workflow / "resources" / "powerplants" / "powerplants.csv", low_memory=False)
     p = p[p.carrier.isin(carriers) & p.operational_status.isin(["existing", "proposed"])]
-    zones = gpd.read_file(ZONE_SHAPES).set_crs(4326, allow_override=True)[["name", "geometry"]]
+    zones = gpd.read_file(shapes)
+    zones = (zones.set_crs(4326, allow_override=True) if Path(shapes) == ZONE_SHAPES else zones.to_crs(4326))
+    zones = zones[["name", "geometry"]]
     pts = gpd.GeoDataFrame(p, geometry=gpd.points_from_xy(p.longitude, p.latitude), crs=4326)
     p = pd.DataFrame(gpd.sjoin(pts, zones, how="inner", predicate="within")).rename(columns={"name": "zone"})
     planned = pd.to_datetime(p.current_planned_generator_operating_date, errors="coerce").dt.year
@@ -320,13 +431,13 @@ def plant_ages(workflow, carriers):
     return p[["zone", "carrier", "technology_description", "p_nom", "build", "retire"]].dropna(subset=["build"])
 
 
-def apply_lifetimes(n, workflow, lifetimes):
+def apply_lifetimes(n, workflow, lifetimes, shapes=ZONE_SHAPES):
     """Existing-fleet lifetimes (in place): split merged fossil units by per-plant age, set the rest."""
     if not lifetimes or n.meta.get("_lifetimes") == lifetimes:
         return pd.DataFrame()
     year = int(n.investment_periods[-1])
     carriers = [c for c in SPLIT_CARRIERS if c in lifetimes]
-    plants = plant_ages(workflow, carriers)
+    plants = plant_ages(workflow, carriers, shapes)
     plants["life"] = plants.carrier.map(lifetimes).where(plants.technology_description != STEAM,
                                                           lifetimes.get("gas_steam", lifetimes.get("OCGT")))
     plants["end"] = plants.build + plants.life
@@ -446,12 +557,13 @@ def apply(n, workflow, network_path, scenario=None):
     sc = {**NO_SCENARIO, **(scenario or {})}
     assert set(sc) == set(NO_SCENARIO), f"unknown scenario keys: {set(sc) - set(NO_SCENARIO)}"
     workflow = Path(workflow)
+    rebuild_tamu_lines(n, workflow, network_path)
     add_panhandle_corridors(n, workflow, network_path)
     price_fuel(n)
     price_transmission(n, sc["tx_capex_multiplier"], sc["tx_fom"])
     apply_storage_geothermal_itc(n, workflow, sc["itc_rate"], sc["itc_technologies"])
     age_existing_batteries(n, workflow)
-    apply_lifetimes(n, workflow, sc["lifetimes"])
+    apply_lifetimes(n, workflow, sc["lifetimes"], node_shapes(n, network_path))
     fresh_egs_profile(n, workflow)
     return n
 
