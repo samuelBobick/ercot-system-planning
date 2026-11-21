@@ -33,9 +33,9 @@ from pypsa.optimization.mga import generate_directions_halton
 
 from pypsa_usa import PyPSAUSA, build_network
 import corrections, model
-from model import Study, group, new_candidates, corridors
+from model import Study, group, new_candidates, corridors, corridor_table
 from plots import (COLORS, existing_transfer_gw, grid_pair, capacity_bars, tech_ranges, zone_builds, label,
-                   slack_sweep, corridor_ranges, stacked_builds, corridor_label, near_opt_space)
+                   slack_sweep, corridor_ranges, stacked_builds, corridor_label, near_opt_space, zone_of)
 
 logging.disable(logging.WARNING); warnings.filterwarnings("ignore")
 pd.set_option("display.max_colwidth", 120)
@@ -80,6 +80,10 @@ N_DIRECTIONS = 60                        # section 5: directions through the nea
 # ===================== PYPSA-USA SETTINGS =====================
 # There are many more settings in config/config.ercot.yaml. These are the main ones we will want to change.
 PYPSA_USA_SETTINGS = {
+    # 24-node network (2026-11-20): PyPSA-USA's TAMU synthetic grid (physical AC lines), k-means clustered to 24 nodes,
+    # in its own PyPSA-USA run folder. The 8-zone ReEDS setup: run "ercot", transmission_network "reeds", clusters [8].
+    "run": {"name": "ercot_tamu24"},
+    "model_topology": {"transmission_network": "tamu"},   # reeds (ReEDS zones + transfer limits) | tamu (physical lines)
     "scenario": {
         "interconnect":      ["texas"],      # usa | texas | western | eastern (default: western)
         # By default, PyPSA has planning horizons set to (2030, 2040, 2050)
@@ -87,7 +91,7 @@ PYPSA_USA_SETTINGS = {
         # Right now, we are just solving once at 2050, need to figure out is this is the right thing to do
         "planning_horizons": [2050],         # any of 2018-2023 (historical) | 2030 | 2040 | 2050 (default: 2030, 2040, 2050)
         # "Clusters" means that all TX substations are clustered into 8 loads, and those loads are connected with transmission lines
-        "clusters":          [8],            # number of model zones (default: 33)
+        "clusters":          [24],           # number of model nodes (default: 33; 8 with ReEDS zones)
     },
     "electricity": {
         "demand": {
@@ -269,6 +273,17 @@ def analysis(study, usa, mode, run_name, overwrite=False):
     rep.fig("01_least_cost_zone_builds", zone_builds(lc["new_by_zone"]))
     zones = lc["new_by_zone"].loc[:, lc["new_by_zone"].sum() > 0.05].rename(index=label)
     rep.table("01_least_cost_zone_builds", zones.assign(total=zones.sum(axis=1)).round(2))
+    if len(net.buses) > len(set(map(zone_of, net.buses.index))):      # several nodes per zone (TAMU network)
+        by_zone = lc["new_by_zone"].groupby(lambda b: label(zone_of(b))).sum()
+        by_zone = by_zone.loc[:, by_zone.sum() > 0.05]
+        rep.table("01_least_cost_builds_per_zone", by_zone.assign(total=by_zone.sum(axis=1)).round(2))
+        t = corridor_table(net)
+        kind = pd.Series(["within a zone" if zone_of(a) == zone_of(b) else "between zones"
+                          for a, b in zip(t.bus0, t.bus1)], index=t.index)
+        rep.table("01_least_cost_tx_by_kind", pd.DataFrame({
+            "existing (GW, usable)": (t.mw / 1e3).groupby(kind).sum(),
+            "new (GW)": lc["tx"].groupby(kind).sum(),
+            "new (TW-km)": (lc["tx"] * t.length / 1e3).groupby(kind).sum()}).round(2))
 
     # ---------- 2. Technology and transmission ranges ----------
     rep.heading(f"2. Technology and transmission ranges within {100 * MAIN_SLACK:.2g}% of least cost (MGA)")
