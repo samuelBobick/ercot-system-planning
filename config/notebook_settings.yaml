@@ -19,13 +19,9 @@ electricity:
     Generator:
     - solar
     - onwind
-    - offwind_floating
     - OCGT
     - CCGT
-    - CCGT-95CCS
-    - coal
     - nuclear
-    - hydrogen_ct
     - SMR
     - EGS
     StorageUnit:
