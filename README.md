@@ -7,6 +7,7 @@ Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. 
 - **Grid:** ERCOT's power plants and transmission lines, grouped into 8 zones.
 - **Demand:** NREL's Electrification Futures Study (2050, reference case).
 - **Wind and solar:** GODEEEP weather data for 2050.
+- **New-build options:** onshore wind, solar PV, CCGT, OCGT, nuclear, SMR, EGS and batteries (2–10 hours). Floating offshore wind, gas with CCS, hydrogen turbines and new coal are not offered (since 2026-11-20). Set in `extendable_carriers` in `analysis.py`.
 - **Costs:** NREL's Annual Technology Baseline (2050). The ATB scenario is a setting in `analysis.py`, currently **Advanced** (aggressive technology improvement); runs before 2026-11-19 used Moderate.
 
 ## Our changes to PyPSA-USA
