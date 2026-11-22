@@ -1,0 +1,13 @@
+carrier,capital cost ($/MW-yr),marginal cost ($/MWh)
+10hr_battery_storage,127493.7,0.0
+2hr_battery_storage,38549.3,0.0
+4hr_battery_storage,60785.5,0.0
+6hr_battery_storage,83021.3,0.0
+8hr_battery_storage,105257.5,0.0
+CCGT,99686.7,26.0
+EGS,372501.2,0.0
+OCGT,92601.1,47.8
+SMR,259093.0,9.7
+nuclear,291933.2,10.6
+onwind,85690.2,0.0
+solar,47905.8,0.0
