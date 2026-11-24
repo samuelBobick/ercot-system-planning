@@ -278,7 +278,7 @@ def analysis(study, usa, mode, run_name, overwrite=False):
     lc = study.run()
     rep.fig("01_least_cost_grid", grid_pair(
         net, (existing_transfer_gw(net), "#a3a29b", "Existing transfer limits (GW)"),
-        (lc["tx"], "#2a78d6", f"Least-cost new transmission: {lc['tx'].sum():.1f} GW, {lc['tx_twkm']:.1f} TW-km")))
+        (lc["tx"], "#2a78d6", "Least-cost new transmission")))
     rep.fig("01_least_cost_capacity", capacity_bars(lc))
     rep.text(f"Total cost ${lc['cost']:.2f} bn/yr, CO2 {lc['co2']:.1f} Mt/yr")
     rep.table("01_least_cost_capacity", pd.DataFrame({

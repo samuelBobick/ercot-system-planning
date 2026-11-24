@@ -103,7 +103,7 @@ def range_bars(ax, lo, hi, point, labels, colors, lw=10, ms=8):
     style(ax)
 
 
-def zone_builds(new_by_zone, title="Least-cost 2050: new capacity by zone"):
+def zone_builds(new_by_zone, title="Least-cost 2050"):
     """Stacked new-capacity bars, one row per zone (DataFrame: zones x technology groups, GW)."""
     df = new_by_zone.loc[:, new_by_zone.sum() > 0.05].rename(index=label)
     df = df.loc[df.sum(axis=1).sort_values(ascending=False).index]
@@ -151,8 +151,7 @@ def grid_pair(net, left, right):
     return fig
 
 
-def capacity_bars(r, title="Least-cost 2050: existing kept (light) + new (solid)\n"
-                              "dashed = today; grey outline = today's plants still in service in 2050"):
+def capacity_bars(r, title="Least-cost 2050"):
     """Per technology group: today's capacity (dashed outline), the part of it not yet past its lifetime
     (grey outline), existing kept (light), new (solid)."""
     fig, ax = plt.subplots(figsize=(7, 4.2))
