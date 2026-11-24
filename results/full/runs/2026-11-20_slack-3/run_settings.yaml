@@ -1,0 +1,141 @@
+run: 2026-11-20_slack-3
+date: '2026-11-20T10:23:39'
+mode: full
+time_resolution: REM-3h
+transmission: vopt
+solver:
+  solver_name: gurobi
+  threads: 8
+  method: 2
+  crossover: 0
+  BarHomogeneous: 1
+  BarConvTol: 1.0e-05
+  OptimalityTol: 0.0001
+  FeasibilityTol: 0.001
+  ScaleFlag: 1
+  Seed: 123
+  AggFill: 0
+  PreDual: 0
+  GURO_PAR_BARDENSETHRESH: 200
+main_slack: 0.03
+slacks:
+- 0.0001
+- 0.001
+- 0.0025
+- 0.005
+- 0.01
+- 0.03
+- 0.05
+focuses:
+- transmission
+- battery
+- EGS
+n_directions: 60
+network: ../../../../../scratch/users/sbobick/ercot-system-planning/pypsa-usa-workflow/resources/ercot/networks/texas/elec_s75_c8_ec_lvopt_REM-3h.nc
+scenario:
+  tx_capex_multiplier: 1.5
+  tx_fom: 0.015
+  itc_rate: 0.3
+  itc_technologies:
+  - 2hr_battery_storage
+  - 4hr_battery_storage
+  - 6hr_battery_storage
+  - 8hr_battery_storage
+  - 10hr_battery_storage
+  - EGS
+  lifetimes:
+    onwind: 30
+    solar: 30
+    battery: 15
+    CCGT: 30
+    OCGT: 30
+    coal: 30
+    nuclear: 60
+    gas_steam: 50
+    oil: 50
+    biomass: 45
+    hydro: 100
+  prm: 0.1
+data_fixes:
+  battery_lifetime: 20
+  egs_profile_year: 2030
+  fuel_carriers_repriced:
+  - CCGT
+  - OCGT
+  - coal
+  itc_monetization: 0.1
+  transmission_annuity:
+    years: 60
+    wacc: 0.044
+corrections: panhandle-corridors-v1+fuel-mc-from-fuel-cost-v2+lifetimes-v1+tx-sunk-v2+itc-investment-only-v2+battery-life20-v1+egs-profile2030-v1
+summary: active-assets-v1+sunk-tx-v1+zone-builds-v1
+repo_version: 51a4a02
+pypsa_usa_version: 3d67e20
+pypsa_usa_settings:
+  scenario:
+    interconnect:
+    - texas
+    planning_horizons:
+    - 2050
+    clusters:
+    - 8
+  electricity:
+    demand:
+      profile: efs
+      scenario:
+        efs_case: reference
+        efs_speed: moderate
+    retirement: economic
+    honor_planned_retirements: true
+    extendable_carriers:
+      Generator:
+      - solar
+      - onwind
+      - offwind_floating
+      - OCGT
+      - CCGT
+      - CCGT-95CCS
+      - coal
+      - nuclear
+      - hydrogen_ct
+      - SMR
+      - EGS
+      StorageUnit:
+      - 2hr_battery_storage
+      - 4hr_battery_storage
+      - 6hr_battery_storage
+      - 8hr_battery_storage
+      - 10hr_battery_storage
+  renewable_scenarios:
+  - rcp85cooler
+  costs:
+    atb:
+      scenario: Advanced
+      model_case: Market
+    aeo:
+      scenario: reference
+    social_discount_rate: 0.02
+    ptc_modifier:
+      onwind: 0
+      biomass: 0
+    itc_modifier:
+      solar: 0
+      offwind: 0
+      offwind_floating: 0
+      EGS: 0
+      geothermal: 0
+      SMR: 0
+      nuclear: 0
+      hydro: 0
+      2hr_battery_storage: 0
+      4hr_battery_storage: 0
+      6hr_battery_storage: 0
+      8hr_battery_storage: 0
+      10hr_battery_storage: 0
+      8hr_PHS: 0
+      10hr_PHS: 0
+      12hr_PHS: 0
+  lines:
+    max_extension: 20000
+  links:
+    max_extension: 20000

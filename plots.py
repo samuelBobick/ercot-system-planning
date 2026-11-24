@@ -1,11 +1,14 @@
 """Chart styling and the Texas map. Display only: nothing here changes results."""
 import json
+import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.legend_handler import HandlerBase
+from matplotlib.patches import Patch, Rectangle
 import numpy as np
 
-from model import GROUPS, corridors
+from model import GROUPS, corridor_table
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -13,11 +16,31 @@ COLORS = dict(zip(GROUPS, ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"
                            "#008300", "#6250d6", "#e34948", "#a3a29b"]))
 ZONE_NAMES = {"p48": "Panhandle", "p60": "West", "p61": "West Central", "p62": "Far West",   # map labels only
               "p63": "North (DFW)", "p64": "Central", "p65": "South", "p67": "Houston"}
+ZONE_SHORT = {"p48": "PH", "p60": "W", "p61": "WC", "p62": "FW", "p63": "N", "p64": "C", "p65": "S", "p67": "H"}
 LABEL_OFFSETS = {"p62": (-6, -12, "right")}           # label placement where the default collides
 
 
+def _node(bus):
+    """(zone, node number from 1) of a TAMU-network node such as "p630 3" (zone p63, sub-network 0, cluster 3)."""
+    m = re.fullmatch(r"(p\d\d)\d*\s+(\d+)", bus)
+    return (m[1], int(m[2]) + 1) if m else (bus, None)
+
+
 def label(zone):
-    return ZONE_NAMES.get(zone, zone)
+    """Zone name; a TAMU-network node gets its zone's name and number ("p630 3" -> "North (DFW) 4")."""
+    z, i = _node(zone)
+    return ZONE_NAMES.get(z, z) + (f" {i}" if i else "")
+
+
+def zone_of(bus):
+    """ReEDS zone of a node ("p630 3" -> "p63"; "p63" -> "p63")."""
+    return _node(bus)[0]
+
+
+def short_label(bus):
+    """Map label for a TAMU-network node ("p630 3" -> "N4")."""
+    z, i = _node(bus)
+    return f"{ZONE_SHORT.get(z, z)}{i}" if i else label(bus)
 
 
 def corridor_label(k):
@@ -44,28 +67,29 @@ ZONE_OUTLINES = list(_rings(DATA / "zone_shapes.geojson"))
 
 def draw_grid(ax, net, gw, color, title):
     """Texas and zone outlines; zones sized by mean demand; corridor width proportional to `gw` (GW per corridor)."""
-    buses, links = net.buses[["x", "y"]], net.links
+    buses, corr = net.buses[["x", "y"]], corridor_table(net)
     mean_load = net.loads_t.p_set.mean().groupby(net.loads.bus).sum().reindex(buses.index, fill_value=0)
     for r in TEXAS_OUTLINE:
         ax.fill(r[:, 0], r[:, 1], color="#f4f3ef", ec="#a3a29b", lw=1, zorder=0)
     for r in ZONE_OUTLINES:
         ax.plot(r[:, 0], r[:, 1], color="#c9c8c1", lw=0.7, zorder=0.5)
     x, y = buses.x, buses.y
-    for k in corridors(net):
-        b0, b1 = links.at[f"{k}_fwd", "bus0"], links.at[f"{k}_fwd", "bus1"]
+    many = len(buses) > 12                                # TAMU network: smaller dots and labels
+    for k, b0, b1 in zip(corr.index, corr.bus0, corr.bus1):
         ax.plot([x[b0], x[b1]], [y[b0], y[b1]], color="#e4e3dc", lw=1, zorder=1)
         v = gw.get(k, 0)
         if v > 0.05:
             ax.plot([x[b0], x[b1]], [y[b0], y[b1]], color=color, lw=min(1 + 0.5 * v, 16),
                     solid_capstyle="round", zorder=2)
-            ax.annotate(f"{v:.1f}", ((x[b0] + x[b1]) / 2, (y[b0] + y[b1]) / 2), fontsize=8, color="#52514e",
+            ax.annotate(f"{v:.1f}", ((x[b0] + x[b1]) / 2, (y[b0] + y[b1]) / 2), fontsize=6 if many else 8,
+                        color="#52514e",
                         ha="center", va="center", zorder=4,
                         bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
-    ax.scatter(x, y, s=20 + mean_load / 80, color="#0b0b0b", zorder=3)
+    ax.scatter(x, y, s=(8 if many else 20) + mean_load / (200 if many else 80), color="#0b0b0b", zorder=3)
     for z in buses.index:
         dx, dy, ha = LABEL_OFFSETS.get(z, (6, 6, "left"))
-        ax.annotate(label(z), (x[z], y[z]), xytext=(dx, dy), textcoords="offset points", ha=ha,
-                    fontsize=8, color="#0b0b0b")
+        ax.annotate(short_label(z) if many else label(z), (x[z], y[z]), xytext=(dx, dy),
+                    textcoords="offset points", ha=ha, fontsize=6 if many else 8, color="#0b0b0b")
     ax.set_title(title, fontsize=10)
     ax.set_aspect(1.15)
     ax.axis("off")
@@ -81,23 +105,64 @@ def range_bars(ax, lo, hi, point, labels, colors, lw=10, ms=8):
     style(ax)
 
 
-def stacked_builds(cases, title, height):
-    """Stacked new-capacity bars, one row per case (DataFrame: cases x technology groups, GW)."""
-    cases = cases.loc[:, cases.sum() > 0.05]
-    ax = cases.plot.barh(stacked=True, color=COLORS, figsize=(8, height), width=0.7, edgecolor="white", lw=2)
+def zone_builds(new_by_zone, title="Least-cost 2050"):
+    """Stacked new-capacity bars, one row per zone (DataFrame: zones x technology groups, GW)."""
+    df = new_by_zone.loc[:, new_by_zone.sum() > 0.05].rename(index=label)
+    df = df.loc[df.sum(axis=1).sort_values(ascending=False).index]
+    fig, ax = plt.subplots(figsize=(8, 0.45 * len(df) + 1.2))
+    if df.empty:
+        ax.text(0.5, 0.5, "No new capacity", ha="center", va="center", transform=ax.transAxes)
+    else:
+        df.plot.barh(stacked=True, color=COLORS, ax=ax, width=0.7, edgecolor="white", lw=2)
+        ax.legend(frameon=False, bbox_to_anchor=(1, 1))
     ax.invert_yaxis()
     ax.set_xlabel("New capacity (GW)")
+    ax.set_xlim(left=0)
+    ax.set_ylabel("")
     ax.set_title(title)
-    ax.legend(frameon=False, bbox_to_anchor=(1, 1))
-    ax.spines[["top", "right"]].set_visible(False)
-    return cases
+    style(ax)
+    return fig
+
+
+def tech_label(t):
+    """Display name of a technology group: capitalized, acronyms kept ("wind" -> "Wind", "CCGT" -> "CCGT")."""
+    return t[:1].upper() + t[1:]
+
+
+def builds_comparison(cases, slack):
+    """Stacked new-capacity bars for least cost and the min/max case of each section-3 focus, in one chart.
+    `cases`: DataFrame, rows = cases ("least cost", "min battery", ...) in display order, columns = technology groups (GW).
+    A small gap separates least cost and each focus's min/max pair."""
+    cases = cases.loc[:, cases.sum() > 0.05]
+    y, pos = [], 0.0
+    for name in cases.index:
+        if name != "least cost" and name.startswith("min "):
+            pos += 0.5                                  # gap before each min/max pair
+        y.append(pos)
+        pos += 1
+    fig, ax = plt.subplots(figsize=(8, 0.5 * pos + 1.2))
+    left = np.zeros(len(cases))
+    for t in cases.columns:
+        ax.barh(y, cases[t], left=left, height=0.72, color=COLORS[t], edgecolor="white", lw=1.5, label=tech_label(t))
+        left += cases[t].values
+    names = [n if n == "least cost" else n.replace("min ", "Min. ").replace("max ", "Max. ") for n in cases.index]
+    names = [n.replace("EGS", "geothermal") for n in names]
+    ax.set_yticks(y, [n[:1].upper() + n[1:] for n in names])
+    ax.invert_yaxis()
+    ax.set_xlabel("New capacity (GW)")
+    ax.set_xlim(0, 1.03 * left.max())
+    ax.set_title(f"New capacity in near-optimal portfolios ({100 * slack:.2g}% cost slack)")
+    ax.legend(frameon=False, bbox_to_anchor=(1, 1), loc="upper left")
+    style(ax)
+    return fig
 
 
 # ---------------------------------------------------------------- notebook figures
 def existing_transfer_gw(net):
     """Today's transfer limit per corridor (GW, larger of the two directions)."""
-    l = net.links
-    return {k: max(l.at[f"{k}_fwd", "p_nom"], l.at[f"{k}_rev", "p_nom"]) / 1e3 for k in corridors(net)}
+    t = corridor_table(net)
+    rev = net.links.p_nom.reindex(t.element.str.replace("_fwd", "_rev").values).fillna(0).values
+    return dict(zip(t.index, np.maximum(t.mw.values, rev) / 1e3))
 
 
 def grid_pair(net, left, right):
@@ -109,36 +174,54 @@ def grid_pair(net, left, right):
     return fig
 
 
-def capacity_bars(r, title="Least-cost 2050: existing kept (light) + new (solid); dashed = today"):
-    """Per technology group: today's capacity (dashed outline), existing kept (light), new (solid)."""
-    fig, ax = plt.subplots(figsize=(7, 3.8))
-    for i, t in enumerate(GROUPS):
-        ax.barh(i, r["existing"][t], color="none", edgecolor="#a3a29b", lw=1, ls="--")
-        ax.barh(i, r["kept"][t], color=COLORS[t], alpha=0.35, edgecolor="white", lw=2)
-        ax.barh(i, r["new"][t], left=r["kept"][t], color=COLORS[t], edgecolor="white", lw=2)
-    ax.set_yticks(range(len(GROUPS)), GROUPS)
+class _Strip:
+    """Legend key drawn as a row of the technology colors (one key standing for every technology)."""
+    def __init__(self, colors, alpha):
+        self.colors, self.alpha = colors, alpha
+
+
+class _StripHandler(HandlerBase):
+    def create_artists(self, legend, orig, x0, y0, width, height, fontsize, trans):
+        w = width / len(orig.colors)
+        return [Rectangle((x0 + i * w, y0), w, height, facecolor=c, alpha=orig.alpha, edgecolor="none",
+                          transform=trans) for i, c in enumerate(orig.colors)]
+
+
+def capacity_bars(r, title="Capacity today and in the least-cost 2050 system"):
+    """Per technology group, two bars: today (kept + retired, hatched) above 2050 (kept + new).
+    The kept segment is the same length in both, so the bars read as what survives, what goes, what's built."""
+    techs = [t for t in GROUPS if r["existing"][t] > 0.05 or r["new"][t] > 0.05]
+    fig, ax = plt.subplots(figsize=(7.5, 0.62 * len(techs) + 1))
+    h, gap = 0.36, 0.02
+    for i, t in enumerate(techs):
+        kept, new = r["kept"][t], r["new"][t]
+        retired = r["existing"][t] - kept
+        y_today, y_2050 = i - h / 2 - gap, i + h / 2 + gap
+        ax.barh(y_today, kept, height=h, color=COLORS[t], alpha=0.35, edgecolor="white", lw=1.5)
+        ax.barh(y_today, retired, left=kept, height=h, color="white", edgecolor="#a3a29b", lw=0.8, hatch="////")
+        ax.barh(y_2050, kept, height=h, color=COLORS[t], alpha=0.35, edgecolor="white", lw=1.5)
+        ax.barh(y_2050, new, left=kept, height=h, color=COLORS[t], edgecolor="white", lw=1.5)
+        for y, x, text in [(y_today, kept + retired, "today"), (y_2050, kept + new, "2050")]:
+            ax.text(x + 0.6, y, text, va="center", fontsize=7, color="#6b6a64")
+    ax.set_yticks(range(len(techs)), techs)
     ax.invert_yaxis()
+    colors = [COLORS[t] for t in techs]
+    ax.legend(handles=[_Strip(colors, 0.35), _Strip(colors, 1),
+                       Patch(facecolor="white", edgecolor="#a3a29b", hatch="////")],
+              labels=["existing, kept", "new", "existing, retired"], handler_map={_Strip: _StripHandler()},
+              frameon=False, ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=8, handlelength=3)
     ax.set_xlabel("Capacity (GW)")
-    ax.set_title(title)
+    ax.set_title(title, pad=22)
     style(ax)
     return fig
 
 
-def tech_ranges(rng, tx_rng, point, tx_point, techs, tech_colors, slack, zoom=()):
-    """MGA min–max new capacity per technology, plus total new transmission below.
-    `zoom`: technologies that also get their own panel, each on its own x-axis."""
-    n = max(len(zoom), 1)
-    fig = plt.figure(figsize=(7, 6 + 1.6 * bool(zoom)))
-    gs = fig.add_gridspec(3, n, height_ratios=[len(techs), 1.4 if zoom else 0.001, 1.4])
-    ax, ax2 = fig.add_subplot(gs[0, :]), fig.add_subplot(gs[2, :])
+def tech_ranges(rng, tx_rng, point, tx_point, techs, tech_colors, slack):
+    """MGA min–max new capacity per technology, plus total new transmission below (its own unit, TW-km)."""
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7, 6), height_ratios=[len(techs), 1.4])
     range_bars(ax, rng["min"], rng["max"], point, techs, tech_colors)
     ax.set_xlabel("New capacity (GW)")
     ax.set_title(f"Near-optimal ranges at {100 * slack:.2g}% cost slack (● = least cost)")
-    for j, t in enumerate(zoom):
-        i = list(techs).index(t)
-        az = fig.add_subplot(gs[1, j])
-        range_bars(az, [rng["min"].iloc[i]], [rng["max"].iloc[i]], [point[i]], [t], [tech_colors[i]])
-        az.set_xlabel("New capacity (GW)")
     range_bars(ax2, [tx_rng[0]], [tx_rng[1]], [tx_point], ["transmission"], ["#52514e"])
     ax2.set_xlabel("New transmission (TW-km)")
     fig.tight_layout()
@@ -160,7 +243,7 @@ def slack_sweep(slacks_pct, lo, hi, quantity="New transmission (TW-km)", color="
 
 def corridor_ranges(corr_rng, slack):
     """MGA min–max new capacity per corridor (DataFrame with min, max, least cost; index = corridor)."""
-    fig, ax = plt.subplots(figsize=(7, 4.5))
+    fig, ax = plt.subplots(figsize=(7, max(4.5, 0.22 * len(corr_rng) + 1)))
     range_bars(ax, corr_rng["min"], corr_rng["max"], corr_rng["least cost"],
                [corridor_label(k) for k in corr_rng.index], ["#2a78d6"] * len(corr_rng), lw=9, ms=7)
     ax.set_xlabel("New capacity (GW)")

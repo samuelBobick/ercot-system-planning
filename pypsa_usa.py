@@ -4,6 +4,7 @@ Nothing in this file is a modeling choice. The network, its data and its constra
 all come from PyPSA-USA; this file only runs PyPSA-USA's workflow and calls its code.
 Our own corrections to the network live in corrections.py and are applied on load.
 """
+import copy
 import corrections
 import json
 import os
@@ -23,20 +24,23 @@ HEADER = ("# Written by analysis.ipynb (PyPSA-USA settings cell). Edit the noteb
           "# Layered on top of PyPSA-USA's default config and config.ercot.yaml.\n")
 
 
-def build_network(workflow, settings, ll, opts, cores=4):
+def build_network(workflow, settings, ll, opts, cores=4, build=True):
     """Build (or reuse) PyPSA-USA's network for `settings` and return its path.
 
     Writes `settings` to config/notebook_settings.yaml and runs PyPSA-USA's Snakemake on top of
     PyPSA-USA's default config and config.ercot.yaml. Unchanged settings: Snakemake finds the
     files up to date and does nothing. Changed settings: every non-download step is re-run,
     because many PyPSA-USA scripts read the config directly, which Snakemake cannot track.
+    build=False only returns the path (for parallel workers, which must not run Snakemake at once).
     """
     workflow = Path(workflow).resolve()
     study = yaml.safe_load(STUDY_CONFIG.read_text())
-    name = study["run"]["name"]
+    name = settings.get("run", {}).get("name", study["run"]["name"])   # notebook settings may set their own run
     sc = {**study.get("scenario", {}), **settings.get("scenario", {})}   # notebook wins, as in Snakemake
     target = (Path("resources") / name / "networks" / sc["interconnect"][0]
               / f"elec_s{sc['simpl'][0]}_c{sc['clusters'][0]}_ec_l{ll}_{opts}.nc")
+    if not build:
+        return workflow / target
     NOTEBOOK_CONFIG.write_text(HEADER + yaml.safe_dump(settings, sort_keys=False))
 
     # settings the files in resources/ were last built with (missing = assume they match)
@@ -68,19 +72,25 @@ def build_network(workflow, settings, ll, opts, cores=4):
 
 
 class PyPSAUSA:
-    def __init__(self, workflow, network_path):
+    def __init__(self, workflow, network_path, scenario=None):
         self.workflow = Path(workflow).resolve()          # absolute: constraints() changes directory
+        self.scenario = scenario                          # corrections.py scenario assumptions (None: PyPSA-USA's costs)
         self.path = Path(network_path).resolve()
         self.network_file = self.path.name
         self.config = pypsa.Network(self.path).meta              # PyPSA-USA config used to build this network
         self.opts = [o for o in self.config["wildcards"]["opts"].split("-") if o]
+        prm = (scenario or {}).get("prm")
+        if prm is not None:          # reserve margin: PyPSA-USA's own ERM constraint, Texas-wide ("all" buses)
+            self.opts = [o for o in self.opts if o != "ERM"] + ["ERM"]
+            self.config = copy.deepcopy(self.config)
+            self.config["electricity"]["erm"] = {"all": float(prm)}
         sys.path.insert(0, str(self.workflow / "scripts"))
         import solve_network                                     # PyPSA-USA's own solve code
         self._solve = solve_network
 
     def raw_network(self):
         """The network file as PyPSA-USA built it (no solve-step preparation), plus corrections.py."""
-        return corrections.apply(pypsa.Network(self.path), self.workflow, self.path)
+        return corrections.apply(pypsa.Network(self.path), self.workflow, self.path, self.scenario)
 
     def load_network(self):
         """PyPSA-USA network plus corrections.py, prepared exactly as PyPSA-USA's solve step prepares it."""

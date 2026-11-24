@@ -15,6 +15,8 @@ from linopy import LinearExpression
 
 import corrections
 
+SUMMARY_VERSION = "active-assets-v1+sunk-tx-v1+zone-builds-v1+lines-v1"   # part of the result-cache key: bump when summarize() changes
+
 # Technology groups for summaries and charts (fixed order). Labels only; the model keeps PyPSA-USA carriers.
 GROUP = {"onwind": "wind", "offwind_floating": "wind", "CCGT": "CCGT",
          **{f"{h}hr_battery_storage": "battery" for h in (2, 4, 6, 8, 10)}, "battery": "battery", "solar": "solar", "nuclear": "nuclear",
@@ -33,9 +35,23 @@ def new_candidates(n):
 
 
 def corridors(n):
-    """Transmission corridors (each is a PyPSA-USA _fwd/_rev link pair)."""
-    fwd = n.links.index[n.links.index.str.endswith("_fwd")]
-    return pd.Index(fwd.str.removesuffix("_fwd"), name="corridor")
+    """Transmission corridors between model nodes: PyPSA-USA _fwd/_rev link pairs (ReEDS zones), and AC lines
+    (TAMU network, one per node pair; see corrections.rebuild_tamu_lines)."""
+    fwd = n.links.index[n.links.index.astype(str).str.endswith("_fwd")]
+    return pd.Index(list(fwd.astype(str).str.removesuffix("_fwd")) + list(n.lines.index), name="corridor")
+
+
+def corridor_table(n, attr="nom"):
+    """Per corridor: bus0, bus1, length and usable transfer capacity `mw` (MW; link p_<attr>, or line
+    s_<attr> x s_max_pu), plus `per_mw`, the model's capacity variable per usable MW. attr: 'nom' or 'nom_opt'."""
+    l = n.links.loc[n.links.index.astype(str).str.endswith("_fwd")]
+    links = pd.DataFrame({"bus0": l.bus0.values, "bus1": l.bus1.values, "length": l.length.values,
+                          "mw": l[f"p_{attr}"].values, "per_mw": 1.0, "component": "Link", "element": l.index},
+                         index=l.index.astype(str).str.removesuffix("_fwd"))
+    ln = n.lines
+    lines = pd.DataFrame({"bus0": ln.bus0, "bus1": ln.bus1, "length": ln.length, "mw": ln[f"s_{attr}"] * ln.s_max_pu,
+                          "per_mw": 1 / ln.s_max_pu, "component": "Line", "element": ln.index})
+    return pd.concat([links, lines]).rename_axis("corridor")
 
 
 def co2_intensity(n):
@@ -44,28 +60,40 @@ def co2_intensity(n):
 
 
 def summarize(n):
-    """Cost, capacity, transmission and CO2 of a solved network."""
-    g, s, l = n.generators, n.storage_units, n.links
+    """Cost, capacity, transmission and CO2 of a solved network.
+
+    Capacity is split by what happens to today's plants in the model year: retired by age (build year +
+    lifetime falls before it, so PyPSA doesn't dispatch them), retired economically (in service, but the
+    model chose not to keep them), or kept. Only plants in service in the model year count as kept or new.
+    """
+    g, s = n.generators, n.storage_units
 
     def by_group(df, col):
         return (df[col].groupby(df.carrier.map(group)).sum() / 1e3).reindex(GROUPS, fill_value=0)
 
-    gs = pd.concat([g[["carrier", "p_nom", "p_nom_opt"]], s[["carrier", "p_nom", "p_nom_opt"]]])
-    gs["new"] = (gs.p_nom_opt - gs.p_nom).clip(lower=0)
-    gs["kept"] = gs[["p_nom_opt", "p_nom"]].min(axis=1)
-    k = corridors(n)
-    fwd = l.loc[k + "_fwd"]
-    tx = pd.Series(((fwd.p_nom_opt - fwd.p_nom).clip(lower=0) / 1e3).values, index=k)
+    period = n.investment_periods[-1] if len(n.investment_periods) else None
+    gs = pd.concat([g[["carrier", "bus", "p_nom", "p_nom_opt"]], s[["carrier", "bus", "p_nom", "p_nom_opt"]]])
+    gs["active"] = pd.concat([n.components[c].get_active_assets(period) for c in ("Generator", "StorageUnit")])
+    gs["new"] = (gs.p_nom_opt - gs.p_nom).clip(lower=0).where(gs.active, 0)
+    gs["kept"] = gs[["p_nom_opt", "p_nom"]].min(axis=1).where(gs.active, 0)
+    gs["retired_age"] = gs.p_nom.where(~gs.active, 0)
+    gs["retired_economic"] = (gs.p_nom - gs.p_nom_opt).clip(lower=0).where(gs.active, 0)
+    k = corridor_table(n)
+    tx = (corridor_table(n, "nom_opt").mw - k.mw).clip(lower=0) / 1e3
     w = n.snapshot_weightings.generators
     cost = n.statistics.capex().sum() + n.statistics.opex().sum()
     return dict(
-        cost=float(np.sum(cost)) / 1e9,                                   # $bn/yr
+        cost=(float(np.sum(cost)) - corrections.sunk_cost(n)) / 1e9,     # $bn/yr, excl. sunk transmission
         new=by_group(gs, "new"),                                          # GW new, by group
-        kept=by_group(gs, "kept"),                                        # GW existing kept
+        kept=by_group(gs, "kept"),                                        # GW existing kept (in service)
         existing=by_group(gs, "p_nom"),                                   # GW existing today
+        retired_age=by_group(gs, "retired_age"),                          # GW past build year + lifetime
+        retired_economic=by_group(gs, "retired_economic"),                # GW in service but not kept
         new_by_carrier=gs.groupby("carrier").new.sum() / 1e3,             # GW new, by PyPSA-USA carrier
-        tx=tx,                                                            # GW new per corridor
-        tx_twkm=float((tx * fwd.length.values).sum() / 1e3),              # TW-km new
+        new_by_zone=(gs.pivot_table(index="bus", columns=gs.carrier.map(group), values="new", aggfunc="sum")
+                     .reindex(columns=GROUPS, fill_value=0).fillna(0) / 1e3),   # GW new, zone x group
+        tx=tx,                                                            # GW new per corridor (usable)
+        tx_twkm=float((tx * k.length).sum() / 1e3),                       # TW-km new
         co2=float((n.generators_t.p.mul(w, axis=0) * co2_intensity(n)).sum().sum() / 1e6),  # Mt/yr
     )
 
@@ -79,10 +107,13 @@ def weights_for(n, target):
         return {"StorageUnit": {"p_nom": {i: 1 for i in new_s}}}
     if kind == "tech":
         return {"Generator": {"p_nom": {i: 1 for i in new_g if n.generators.at[i, "carrier"] == name}}}
-    if kind == "tx":        # fwd links only: PyPSA-USA's constraint makes rev expand by the same amount
-        return {"Link": {"p_nom": {f"{k}_fwd": n.links.at[f"{k}_fwd", "length"] for k in corridors(n)}}}
-    if kind == "corridor":
-        return {"Link": {"p_nom": {f"{name}_fwd": 1}}}
+    if kind in ("tx", "corridor"):   # fwd links only: PyPSA-USA's constraint makes rev expand by the same amount
+        t = corridor_table(n)
+        t = t if kind == "tx" else t.loc[[name]]
+        w = (t.length if kind == "tx" else 1.0) / t.per_mw        # per unit of usable MW(-km)
+        attr = {"Link": "p_nom", "Line": "s_nom"}
+        return {c: {attr[c]: dict(zip(t.element[t.component == c], w[t.component == c]))}
+                for c in t.component.unique()}
     if kind == "co2":
         w = n.snapshot_weightings.generators
         return {"Generator": {"p": pd.DataFrame(np.outer(w, co2_intensity(n)), index=n.snapshots,
@@ -98,9 +129,14 @@ class Study:
         self.results_dir = Path(results_dir)
         self.results_dir.mkdir(parents=True, exist_ok=True)
         self.net = usa.raw_network()                    # unsolved network, for maps and candidate lists
-        # cache resets if the network is rebuilt, corrections.py changes, or the summary groups change
+        # cache resets if the network is rebuilt, corrections.py changes, or the summary groups or format change
+        # ... or the solver or its options, or the scenario (corrections.py assumptions), change
         groups = hashlib.md5(repr((sorted(GROUP.items()), GROUPS)).encode()).hexdigest()[:8]
-        self._stamp = f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}-{groups}"
+        solver_id = hashlib.md5(repr(sorted(solver.items())).encode()).hexdigest()[:8]
+        scenario = {**corrections.NO_SCENARIO, **(usa.scenario or {})}
+        scenario_id = hashlib.md5(repr(sorted(scenario.items())).encode()).hexdigest()[:8]
+        self._stamp = (f"{usa.network_file}-{usa.path.stat().st_mtime_ns}-{corrections.VERSION}-{groups}"
+                       f"-{SUMMARY_VERSION}-{solver_id}-{scenario_id}")
         self._base, self._mem = {}, {}
 
     def base(self, expansion=True):
@@ -109,12 +145,14 @@ class Study:
             n = self.usa.load_network()
             if not expansion:
                 n.links["p_nom_extendable"] = False      # freeze today's transfer limits
+                n.lines["s_nom_extendable"] = False
             status, cond = n.optimize(multi_investment_periods=True, extra_functionality=self.usa.constraints,
                                       **self.solver)
             assert status == "ok", (status, cond)
             n.model.solver_model = None                  # allows copying the solved network
-            # total system cost = objective + costs outside the model (non-extendable assets); kept for the MGA budget
-            n.total_cost = float(np.sum(n.statistics.capex().sum() + n.statistics.opex().sum()))
+            # total system cost = objective + costs outside the model (non-extendable assets), minus the sunk
+            # construction cost of existing transmission (see corrections.price_transmission); kept for the MGA budget
+            n.total_cost = float(np.sum(n.statistics.capex().sum() + n.statistics.opex().sum())) - corrections.sunk_cost(n)
             n.fixed_cost = n.total_cost - n.objective
             self._base[expansion] = n
         return self._base[expansion]

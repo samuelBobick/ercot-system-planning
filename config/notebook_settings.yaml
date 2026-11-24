@@ -1,12 +1,16 @@
 # Written by analysis.ipynb (PyPSA-USA settings cell). Edit the notebook, not this file.
 # Layered on top of PyPSA-USA's default config and config.ercot.yaml.
+run:
+  name: ercot_tamu24
+model_topology:
+  transmission_network: tamu
 scenario:
   interconnect:
   - texas
   planning_horizons:
   - 2050
   clusters:
-  - 8
+  - 24
 electricity:
   demand:
     profile: efs
@@ -19,13 +23,9 @@ electricity:
     Generator:
     - solar
     - onwind
-    - offwind_floating
     - OCGT
     - CCGT
-    - CCGT-95CCS
-    - coal
     - nuclear
-    - hydrogen_ct
     - SMR
     - EGS
     StorageUnit:
@@ -38,7 +38,7 @@ renewable_scenarios:
 - rcp85cooler
 costs:
   atb:
-    scenario: Moderate
+    scenario: Advanced
     model_case: Market
   aeo:
     scenario: reference

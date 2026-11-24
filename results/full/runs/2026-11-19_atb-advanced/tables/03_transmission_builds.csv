@@ -1,0 +1,4 @@
+,wind,CCGT,battery,solar,nuclear,geothermal,OCGT,other,transmission (TW-km)
+least cost,64.25,34.66,14.82,20.22,0.0,0.0,6.09,0.0,0.0
+min transmission,65.05,34.25,15.04,20.65,0.06,0.16,5.66,0.3,0.0
+max transmission,64.08,34.32,14.63,19.95,0.0,0.0,5.83,0.0,1.42
