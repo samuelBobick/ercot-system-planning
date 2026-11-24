@@ -5,8 +5,9 @@
 #   3. render:     analysis.py with everything cached: figures, tables and report.md in results/full/
 # Every solve is cached, so rerunning this after a failure only redoes what's missing.
 #
-#   RUN_NAME=my-run [AFTER=<jobid>] [SLACK=0.05] bash scripts/run_full.sh [N_SINGLE] [N_DIRECTIONS] [TIME_PER_TASK]
+#   RUN_NAME=my-run [AFTER=<jobid>] [SLACK=0.05] [NETWORK=8zone] bash scripts/run_full.sh [N_SINGLE] [N_DIRECTIONS] [TIME_PER_TASK]
 # SLACK: main MGA slack for this run (default: analysis.py's MAIN_SLACK).
+# NETWORK: one of analysis.py's NETWORKS (default: analysis.py's NETWORK).
 # AFTER: start only once that job (e.g. a network rebuild) has finished successfully.
 # Figures and tables go to results/full/runs/$RUN_NAME/ (default: date and time); earlier runs are kept.
 set -euo pipefail
@@ -21,7 +22,7 @@ COMMON=(--partition=serc --cpus-per-task=8 --mem=48G --output=logs/%x-%A_%a.out)
 STAGE=scripts/full_stage.sbatch
 
 AFTER_DEP=${AFTER:+--dependency=afterok:$AFTER}
-SLACK_ARG=${SLACK:+--main-slack $SLACK}
+SLACK_ARG="${SLACK:+--main-slack $SLACK} ${NETWORK:+--network $NETWORK}"
 j1=$(sbatch --parsable "${COMMON[@]}" $AFTER_DEP --job-name=ercot-single --time=$T --array=0-$((N1 - 1))%$MAXPAR \
      $STAGE --stage single --task-from-array --ntasks $N1 $SLACK_ARG)
 j2=$(sbatch --parsable "${COMMON[@]}" --job-name=ercot-dirs --time=$T --array=0-$((N2 - 1))%$MAXPAR \
