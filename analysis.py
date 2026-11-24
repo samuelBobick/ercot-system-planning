@@ -79,11 +79,8 @@ N_DIRECTIONS = 60                        # section 5: directions through the nea
 
 # ===================== PYPSA-USA SETTINGS =====================
 # There are many more settings in config/config.ercot.yaml. These are the main ones we will want to change.
-PYPSA_USA_SETTINGS = {
-    # 24-node network (2026-11-20): PyPSA-USA's TAMU synthetic grid (physical AC lines), k-means clustered to 24 nodes,
-    # in its own PyPSA-USA run folder. The 8-zone ReEDS setup: run "ercot", transmission_network "reeds", clusters [8].
-    "run": {"name": "ercot_tamu24"},
-    "model_topology": {"transmission_network": "tamu"},   # reeds (ReEDS zones + transfer limits) | tamu (physical lines)
+PYPSA_USA_BASE_SETTINGS = {
+    # network: run name, topology and clusters come from NETWORKS below (--network)
     "scenario": {
         "interconnect":      ["texas"],      # usa | texas | western | eastern (default: western)
         # By default, PyPSA has planning horizons set to (2030, 2040, 2050)
@@ -91,7 +88,7 @@ PYPSA_USA_SETTINGS = {
         # Right now, we are just solving once at 2050, need to figure out is this is the right thing to do
         "planning_horizons": [2050],         # any of 2018-2023 (historical) | 2030 | 2040 | 2050 (default: 2030, 2040, 2050)
         # "Clusters" means that all TX substations are clustered into 8 loads, and those loads are connected with transmission lines
-        "clusters":          [24],           # number of model nodes (default: 33; 8 with ReEDS zones)
+        "clusters":          [24],           # number of model nodes: set by NETWORKS below
     },
     "electricity": {
         "demand": {
@@ -131,6 +128,26 @@ PYPSA_USA_SETTINGS = {
     "lines": {"max_extension": 20000},       # MW each line may grow beyond today's capacity (default: 20000)
     "links": {"max_extension": 20000},       # same, for DC links (default: 20000)
 }
+# Model networks (--network). Each is its own PyPSA-USA run folder (resources/<run>/).
+NETWORKS = {
+    # PyPSA-USA's TAMU synthetic grid (physical AC lines), k-means clustered to 24 nodes inside the ReEDS zones
+    # (2026-11-20); lines rebuilt and calibrated by corrections.rebuild_tamu_lines
+    "24node": {"run": {"name": "ercot_tamu24"}, "model_topology": {"transmission_network": "tamu"}, "clusters": [24]},
+    # the 8 ReEDS zones with ReEDS transfer limits (config.ercot.yaml: run "ercot", transmission_network reeds)
+    "8zone": {"clusters": [8]},
+}
+NETWORK = "24node"                       # default network
+
+
+def network_settings(name):
+    """PYPSA_USA_SETTINGS for one of NETWORKS (the 8-zone settings are exactly those it was built with)."""
+    net = dict(NETWORKS[name])
+    clusters = net.pop("clusters")
+    base = PYPSA_USA_BASE_SETTINGS
+    return {**net, **base, "scenario": {**base["scenario"], "clusters": clusters}}
+
+
+PYPSA_USA_SETTINGS = network_settings(NETWORK)   # what's built and run (main() switches it with --network)
 # ==============================================================
 
 FOCUS_SPECS = {   # section 3: MGA target, axis label, value of a result, color
@@ -193,7 +210,7 @@ def run_settings(mode, usa, run_name):
             "network": os.path.relpath(usa.path), "scenario": {**corrections.NO_SCENARIO, **(SCENARIO or {})},
             "data_fixes": corrections.data_fix_settings(), "corrections": corrections.VERSION,
             "summary": model.SUMMARY_VERSION, "repo_version": git_version(), "pypsa_usa_version": git_version(PYPSA_USA),
-            "pypsa_usa_settings": PYPSA_USA_SETTINGS}
+            "network_choice": NETWORK, "pypsa_usa_settings": PYPSA_USA_SETTINGS}
 
 
 class Report:
@@ -342,7 +359,7 @@ def analysis(study, usa, mode, run_name, overwrite=False):
 
 
 def main():
-    global MAIN_SLACK
+    global MAIN_SLACK, NETWORK, PYPSA_USA_SETTINGS
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--mode", choices=list(TIME_OPTS), default="light")
     p.add_argument("--build-only", action="store_true", help="build PyPSA-USA's network and stop")
@@ -351,6 +368,7 @@ def main():
     p.add_argument("--task-from-array", action="store_true", help="take --task from $SLURM_ARRAY_TASK_ID")
     p.add_argument("--ntasks", type=int, default=1)
     p.add_argument("--cores", type=int, default=4, help="Snakemake cores for the network build")
+    p.add_argument("--network", choices=list(NETWORKS), default=NETWORK, help=f"model network (default: {NETWORK})")
     p.add_argument("--main-slack", type=float, help=f"slack for sections 2, 4 and 5 (default MAIN_SLACK = {MAIN_SLACK})")
     p.add_argument("--run-name", default=datetime.now().strftime("%Y-%m-%d_%H%M"),
                    help="folder name under results/<mode>/runs/ (default: date and time)")
@@ -358,6 +376,8 @@ def main():
     a = p.parse_args()
     if a.main_slack is not None:
         MAIN_SLACK = a.main_slack
+    if a.network != NETWORK:
+        NETWORK, PYPSA_USA_SETTINGS = a.network, network_settings(a.network)
     if a.task_from_array:
         a.task = int(os.environ["SLURM_ARRAY_TASK_ID"])
 
