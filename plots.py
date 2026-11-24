@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.legend_handler import HandlerBase
+from matplotlib.patches import Patch, Rectangle
 import numpy as np
 
 from model import GROUPS, corridor_table
@@ -151,38 +153,54 @@ def grid_pair(net, left, right):
     return fig
 
 
-def capacity_bars(r, title="Least-cost 2050"):
-    """Per technology group: today's capacity (dashed outline), the part of it not yet past its lifetime
-    (grey outline), existing kept (light), new (solid)."""
-    fig, ax = plt.subplots(figsize=(7, 4.2))
-    for i, t in enumerate(GROUPS):
-        ax.barh(i, r["existing"][t], color="none", edgecolor="#a3a29b", lw=1, ls="--")
-        ax.barh(i, r["existing"][t] - r["retired_age"][t], color="none", edgecolor="#6b6a64", lw=1.2)
-        ax.barh(i, r["kept"][t], color=COLORS[t], alpha=0.35, edgecolor="white", lw=2)
-        ax.barh(i, r["new"][t], left=r["kept"][t], color=COLORS[t], edgecolor="white", lw=2)
-    ax.set_yticks(range(len(GROUPS)), GROUPS)
+class _Strip:
+    """Legend key drawn as a row of the technology colors (one key standing for every technology)."""
+    def __init__(self, colors, alpha):
+        self.colors, self.alpha = colors, alpha
+
+
+class _StripHandler(HandlerBase):
+    def create_artists(self, legend, orig, x0, y0, width, height, fontsize, trans):
+        w = width / len(orig.colors)
+        return [Rectangle((x0 + i * w, y0), w, height, facecolor=c, alpha=orig.alpha, edgecolor="none",
+                          transform=trans) for i, c in enumerate(orig.colors)]
+
+
+def capacity_bars(r, title="Capacity today and in the least-cost 2050 system"):
+    """Per technology group, two bars: today (kept + retired, hatched) above 2050 (kept + new).
+    The kept segment is the same length in both, so the bars read as what survives, what goes, what's built."""
+    techs = [t for t in GROUPS if r["existing"][t] > 0.05 or r["new"][t] > 0.05]
+    fig, ax = plt.subplots(figsize=(7.5, 0.62 * len(techs) + 1))
+    h, gap = 0.36, 0.02
+    for i, t in enumerate(techs):
+        kept, new = r["kept"][t], r["new"][t]
+        retired = r["existing"][t] - kept
+        y_today, y_2050 = i - h / 2 - gap, i + h / 2 + gap
+        ax.barh(y_today, kept, height=h, color=COLORS[t], alpha=0.35, edgecolor="white", lw=1.5)
+        ax.barh(y_today, retired, left=kept, height=h, color="white", edgecolor="#a3a29b", lw=0.8, hatch="////")
+        ax.barh(y_2050, kept, height=h, color=COLORS[t], alpha=0.35, edgecolor="white", lw=1.5)
+        ax.barh(y_2050, new, left=kept, height=h, color=COLORS[t], edgecolor="white", lw=1.5)
+        for y, x, text in [(y_today, kept + retired, "today"), (y_2050, kept + new, "2050")]:
+            ax.text(x + 0.6, y, text, va="center", fontsize=7, color="#6b6a64")
+    ax.set_yticks(range(len(techs)), techs)
     ax.invert_yaxis()
+    colors = [COLORS[t] for t in techs]
+    ax.legend(handles=[_Strip(colors, 0.35), _Strip(colors, 1),
+                       Patch(facecolor="white", edgecolor="#a3a29b", hatch="////")],
+              labels=["existing, kept", "new", "existing, retired"], handler_map={_Strip: _StripHandler()},
+              frameon=False, ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=8, handlelength=3)
     ax.set_xlabel("Capacity (GW)")
-    ax.set_title(title)
+    ax.set_title(title, pad=22)
     style(ax)
     return fig
 
 
-def tech_ranges(rng, tx_rng, point, tx_point, techs, tech_colors, slack, zoom=()):
-    """MGA min–max new capacity per technology, plus total new transmission below.
-    `zoom`: technologies that also get their own panel, each on its own x-axis."""
-    n = max(len(zoom), 1)
-    fig = plt.figure(figsize=(7, 6 + 1.6 * bool(zoom)))
-    gs = fig.add_gridspec(3, n, height_ratios=[len(techs), 1.4 if zoom else 0.001, 1.4])
-    ax, ax2 = fig.add_subplot(gs[0, :]), fig.add_subplot(gs[2, :])
+def tech_ranges(rng, tx_rng, point, tx_point, techs, tech_colors, slack):
+    """MGA min–max new capacity per technology, plus total new transmission below (its own unit, TW-km)."""
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7, 6), height_ratios=[len(techs), 1.4])
     range_bars(ax, rng["min"], rng["max"], point, techs, tech_colors)
     ax.set_xlabel("New capacity (GW)")
     ax.set_title(f"Near-optimal ranges at {100 * slack:.2g}% cost slack (● = least cost)")
-    for j, t in enumerate(zoom):
-        i = list(techs).index(t)
-        az = fig.add_subplot(gs[1, j])
-        range_bars(az, [rng["min"].iloc[i]], [rng["max"].iloc[i]], [point[i]], [t], [tech_colors[i]])
-        az.set_xlabel("New capacity (GW)")
     range_bars(ax2, [tx_rng[0]], [tx_rng[1]], [tx_point], ["transmission"], ["#52514e"])
     ax2.set_xlabel("New transmission (TW-km)")
     fig.tight_layout()
