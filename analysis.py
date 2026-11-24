@@ -35,7 +35,7 @@ from pypsa_usa import PyPSAUSA, build_network
 import corrections, model
 from model import Study, group, new_candidates, corridors, corridor_table
 from plots import (COLORS, existing_transfer_gw, grid_pair, capacity_bars, tech_ranges, zone_builds, label,
-                   slack_sweep, corridor_ranges, stacked_builds, corridor_label, near_opt_space, zone_of)
+                   slack_sweep, corridor_ranges, builds_comparison, corridor_label, near_opt_space, zone_of)
 
 logging.disable(logging.WARNING); warnings.filterwarnings("ignore")
 pd.set_option("display.max_colwidth", 120)
@@ -314,6 +314,7 @@ def analysis(study, usa, mode, run_name, overwrite=False):
                                                                       columns=["min", "max"]).round(1)]))
 
     # ---------- 3. Near-optimal amounts of transmission / battery / EGS, and their substitutes ----------
+    builds = {"least cost": lc["new"]}
     for focus in FOCUSES:
         target, quantity, value, color = FOCUS_SPECS[focus]
         rep.heading(f"3. How much {focus} is near-optimal, and what substitutes for it?")
@@ -326,11 +327,13 @@ def analysis(study, usa, mode, run_name, overwrite=False):
         rep.fig(f"03_{focus}_grid", grid_pair(
             net, (f_min["tx"], "#2a78d6", f"New transmission, min {focus} at {100 * MAIN_SLACK:.2g}%: {f_min['tx_twkm']:.1f} TW-km"),
             (f_max["tx"], "#2a78d6", f"New transmission, max {focus} at {100 * MAIN_SLACK:.2g}%: {f_max['tx_twkm']:.1f} TW-km")))
-        cases = stacked_builds(pd.DataFrame({"least cost": lc["new"], f"min {focus}": f_min["new"],
-                                             f"max {focus}": f_max["new"]}).T, f"New builds by {focus} case", 3)
-        rep.fig(f"03_{focus}_builds")
+        cases = pd.DataFrame({"least cost": lc["new"], f"min {focus}": f_min["new"], f"max {focus}": f_max["new"]}).T
+        builds[f"min {focus}"], builds[f"max {focus}"] = f_min["new"], f_max["new"]
         rep.table(f"03_{focus}_builds",
-                  cases.assign(**{"transmission (TW-km)": [lc["tx_twkm"], f_min["tx_twkm"], f_max["tx_twkm"]]}).round(2))
+                  cases.loc[:, cases.sum() > 0.05]
+                  .assign(**{"transmission (TW-km)": [lc["tx_twkm"], f_min["tx_twkm"], f_max["tx_twkm"]]}).round(2))
+    rep.heading(f"3. New capacity in each case (at {100 * MAIN_SLACK:.2g}% slack)")
+    rep.fig("03_builds", builds_comparison(pd.DataFrame(builds).T, MAIN_SLACK))
 
     # ---------- 4. Corridors ----------
     rep.heading(f"4. Which corridors are always worth expanding? (at {100 * MAIN_SLACK:.2g}% slack)")
