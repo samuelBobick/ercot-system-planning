@@ -309,8 +309,7 @@ def analysis(study, usa, mode, run_name, overwrite=False):
                        index=["min", "max"]).T
     tx_rng = [study.run("tx", s, MAIN_SLACK)["tx_twkm"] for s in ("min", "max")]
     rep.fig("02_tech_ranges", tech_ranges(rng, tx_rng, [new_of(lc, t) for t in techs], lc["tx_twkm"], techs,
-                                          [COLORS[group(t)] for t in techs], MAIN_SLACK,
-                                          zoom=["onwind", "solar", "battery"]))
+                                          [COLORS[group(t)] for t in techs], MAIN_SLACK))
     rep.table("02_tech_ranges", pd.concat([rng.round(1), pd.DataFrame([tx_rng], index=["transmission (TW-km)"],
                                                                       columns=["min", "max"]).round(1)]))
 
