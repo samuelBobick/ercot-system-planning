@@ -149,8 +149,6 @@ slack (%)
 
 ![03_transmission_grid](figures/03_transmission_grid.png)
 
-![03_transmission_builds](figures/03_transmission_builds.png)
-
 `tables/03_transmission_builds.csv`
 
 ```
@@ -181,8 +179,6 @@ slack (%)
 ```
 
 ![03_battery_grid](figures/03_battery_grid.png)
-
-![03_battery_builds](figures/03_battery_builds.png)
 
 `tables/03_battery_builds.csv`
 
@@ -215,8 +211,6 @@ slack (%)
 
 ![03_EGS_grid](figures/03_EGS_grid.png)
 
-![03_EGS_builds](figures/03_EGS_builds.png)
-
 `tables/03_EGS_builds.csv`
 
 ```
@@ -225,6 +219,11 @@ least cost  63.02  36.04    17.09  22.18     0.00        0.00  13.45   0.00     
 min EGS     66.18  34.70    21.01  23.06     0.82        0.00  11.73   0.53                  0.49
 max EGS     59.72  33.21    15.87  16.47     0.00        5.33  14.23   0.00                  0.88
 ```
+
+
+## 3. New capacity in each case (at 5% slack)
+
+![03_builds](figures/03_builds.png)
 
 
 ## 4. Which corridors are always worth expanding? (at 5% slack)

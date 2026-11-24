@@ -124,16 +124,37 @@ def zone_builds(new_by_zone, title="Least-cost 2050"):
     return fig
 
 
-def stacked_builds(cases, title, height):
-    """Stacked new-capacity bars, one row per case (DataFrame: cases x technology groups, GW)."""
+def tech_label(t):
+    """Display name of a technology group: capitalized, acronyms kept ("wind" -> "Wind", "CCGT" -> "CCGT")."""
+    return t[:1].upper() + t[1:]
+
+
+def builds_comparison(cases, slack):
+    """Stacked new-capacity bars for least cost and the min/max case of each section-3 focus, in one chart.
+    `cases`: DataFrame, rows = cases ("least cost", "min battery", ...) in display order, columns = technology groups (GW).
+    A small gap separates least cost and each focus's min/max pair."""
     cases = cases.loc[:, cases.sum() > 0.05]
-    ax = cases.plot.barh(stacked=True, color=COLORS, figsize=(8, height), width=0.7, edgecolor="white", lw=2)
+    y, pos = [], 0.0
+    for name in cases.index:
+        if name != "least cost" and name.startswith("min "):
+            pos += 0.5                                  # gap before each min/max pair
+        y.append(pos)
+        pos += 1
+    fig, ax = plt.subplots(figsize=(8, 0.5 * pos + 1.2))
+    left = np.zeros(len(cases))
+    for t in cases.columns:
+        ax.barh(y, cases[t], left=left, height=0.72, color=COLORS[t], edgecolor="white", lw=1.5, label=tech_label(t))
+        left += cases[t].values
+    names = [n if n == "least cost" else n.replace("min ", "Min. ").replace("max ", "Max. ") for n in cases.index]
+    names = [n.replace("EGS", "geothermal") for n in names]
+    ax.set_yticks(y, [n[:1].upper() + n[1:] for n in names])
     ax.invert_yaxis()
     ax.set_xlabel("New capacity (GW)")
-    ax.set_title(title)
-    ax.legend(frameon=False, bbox_to_anchor=(1, 1))
-    ax.spines[["top", "right"]].set_visible(False)
-    return cases
+    ax.set_xlim(0, 1.03 * left.max())
+    ax.set_title(f"New capacity in near-optimal portfolios ({100 * slack:.2g}% cost slack)")
+    ax.legend(frameon=False, bbox_to_anchor=(1, 1), loc="upper left")
+    style(ax)
+    return fig
 
 
 # ---------------------------------------------------------------- notebook figures
