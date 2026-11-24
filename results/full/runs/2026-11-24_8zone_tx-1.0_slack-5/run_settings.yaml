@@ -1,5 +1,5 @@
 run: 2026-11-24_8zone_tx-1.0_slack-5
-date: '2026-11-24T14:09:36'
+date: '2026-11-24T14:17:57'
 mode: full
 time_resolution: REM-3h
 transmission: vopt
@@ -69,7 +69,7 @@ data_fixes:
     wacc: 0.044
 corrections: panhandle-corridors-v1+fuel-mc-from-fuel-cost-v2+lifetimes-v1+tx-sunk-v2+itc-investment-only-v2+battery-life20-v1+egs-profile2030-v1+tamu-lines-v1
 summary: active-assets-v1+sunk-tx-v1+zone-builds-v1+lines-v1
-repo_version: 8d42d4b-dirty
+repo_version: e65fbdd-dirty
 pypsa_usa_version: 3d67e20
 network_choice: 8zone
 pypsa_usa_settings:
