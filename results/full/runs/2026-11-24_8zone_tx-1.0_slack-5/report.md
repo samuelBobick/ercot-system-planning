@@ -1,6 +1,6 @@
 # ERCOT system planning: full mode (REM-3h)
 
-Run `2026-11-24_8zone_tx-1.0_slack-5`, 2026-11-24T14:09:36: REM-3h, solver gurobi, main slack 5%, repo 8d42d4b-dirty, PyPSA-USA 3d67e20. All settings: [run_settings.yaml](run_settings.yaml)
+Run `2026-11-24_8zone_tx-1.0_slack-5`, 2026-11-24T14:17:57: REM-3h, solver gurobi, main slack 5%, repo e65fbdd-dirty, PyPSA-USA 3d67e20. All settings: [run_settings.yaml](run_settings.yaml)
 
 ## New-build costs (PyPSA-USA / NREL ATB)
 
@@ -109,8 +109,6 @@ slack (%)
 
 ![03_transmission_grid](figures/03_transmission_grid.png)
 
-![03_transmission_builds](figures/03_transmission_builds.png)
-
 `tables/03_transmission_builds.csv`
 
 ```
@@ -141,8 +139,6 @@ slack (%)
 ```
 
 ![03_battery_grid](figures/03_battery_grid.png)
-
-![03_battery_builds](figures/03_battery_builds.png)
 
 `tables/03_battery_builds.csv`
 
@@ -175,8 +171,6 @@ slack (%)
 
 ![03_EGS_grid](figures/03_EGS_grid.png)
 
-![03_EGS_builds](figures/03_EGS_builds.png)
-
 `tables/03_EGS_builds.csv`
 
 ```
@@ -185,6 +179,11 @@ least cost  64.55  35.56    15.53  20.62     0.00        0.00  14.00   0.00     
 min EGS     68.60  33.24    19.27  24.58     0.58        0.00  12.92   0.33                  0.43
 max EGS     59.66  32.36    15.20  16.13     0.00        5.46  14.85   0.00                  0.13
 ```
+
+
+## 3. New capacity in each case (at 5% slack)
+
+![03_builds](figures/03_builds.png)
 
 
 ## 4. Which corridors are always worth expanding? (at 5% slack)
