@@ -22,12 +22,6 @@ HEADER = ("# Written by build_network() from analysis.py's PyPSA-USA settings. E
 
 def build_network(workflow, settings, ll, opts, cores=4, build=True):
     """Build (or reuse) PyPSA-USA's network for `settings` and return its path.
-
-    Writes `settings` to config/notebook_settings.yaml and runs PyPSA-USA's Snakemake on top of
-    PyPSA-USA's default config and config.ercot.yaml. Unchanged settings: Snakemake finds the
-    files up to date and does nothing. Changed settings: every non-download step is re-run,
-    because many PyPSA-USA scripts read the config directly, which Snakemake cannot track.
-    build=False only returns the path (for parallel workers, which must not run Snakemake at once).
     """
     workflow = Path(workflow).resolve()
     study = yaml.safe_load(STUDY_CONFIG.read_text())

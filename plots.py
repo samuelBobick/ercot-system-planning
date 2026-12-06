@@ -1,4 +1,4 @@
-"""Chart styling and the Texas map. Display only: nothing here changes results."""
+"""Chart styling and the Texas map."""
 import json
 import re
 from pathlib import Path

@@ -11,12 +11,6 @@ Data fixes (always on; settings are the constants below):
     they pay O&M only.
   - Existing batteries: PyPSA-USA gives them an infinite life; we give them BATTERY_LIFETIME.
   - EGS: new plants get the EGS_PROFILE_YEAR (fresh-reservoir) availability, not PyPSA-USA's 2050 profile.
-
-Scenario assumptions (analysis.py SCENARIO, recorded in run_settings.yaml; NO_SCENARIO = PyPSA-USA's own):
-  - tx_capex_multiplier, tx_fom: new-transmission capital cost multiplier, and transmission fixed O&M.
-  - itc_rate, itc_technologies: investment tax credit on the investment part of new batteries' and EGS's cost.
-  - lifetimes: existing-fleet lifetimes; merged fossil units are split by per-plant age.
-  - prm: planning reserve margin (applied by pypsa_usa.PyPSAUSA with PyPSA-USA's ERM constraint).
 """
 import re
 from pathlib import Path
