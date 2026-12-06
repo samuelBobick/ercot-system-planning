@@ -1,14 +1,28 @@
 # ERCOT System Planning
 
+A capacity-expansion study of ERCOT's 2050 power system, built on [PyPSA-USA](https://pypsa-usa.readthedocs.io). It solves for the least-cost system, then uses modelling to generate alternatives (MGA) to map the systems that cost at most a few percent more. Its questions:
+
+1. What does the least-cost 2050 system build?
+2. Within 5% of least cost, how much of each technology, and how much new transmission, can the system build at least and at most?
+3. How much transmission, battery storage and enhanced geothermal (EGS) is near-optimal, and what substitutes for each?
+4. Which transmission corridors are worth expanding in every near-optimal system?
+5. What is the trade-off between transmission, storage and clean firm power (EGS) when all three vary at once?
+
+## Results
+
+The published run is [`results/full/runs/2026-11-24_8zone_tx-1.0_slack-5/`](results/full/runs/2026-11-24_8zone_tx-1.0_slack-5/report.md): 8 zones, 3-hour time steps, 5% MGA slack. Its [`report.md`](results/full/runs/2026-11-24_8zone_tx-1.0_slack-5/report.md) has every figure and table, and [`run_settings.yaml`](results/full/runs/2026-11-24_8zone_tx-1.0_slack-5/run_settings.yaml) records every setting. Earlier runs (other scenarios, light mode, hourly resolution, the 24-node network) are in the git history. `results/diagnostics/` holds side analyses: least cost at different time resolutions, and least-cost diagnostics.
+
+To reproduce it, follow [Setup](#setup), then run [full mode](#full-mode-on-sherlock) with `NETWORK=8zone`.
+
 ## Data
 
 Almost everything comes from **[PyPSA-USA](https://pypsa-usa.readthedocs.io)**. The exceptions are listed under [Our changes to PyPSA-USA](#our-changes-to-pypsa-usa).
 
-- **Grid:** ERCOT's power plants and transmission lines, grouped into 8 zones.
+- **Grid:** ERCOT's power plants and transmission lines, grouped into the 8 ReEDS zones with ReEDS transfer limits (`--network 8zone`, used for the published run). `analysis.py` also offers a 24-node network built from PyPSA-USA's TAMU synthetic grid (`--network 24node`, the script's default).
 - **Demand:** NREL's Electrification Futures Study (2050, reference case).
 - **Wind and solar:** GODEEEP weather data for 2050.
-- **New-build options:** onshore wind, solar PV, CCGT, OCGT, nuclear, SMR, EGS and batteries (2–10 hours). Floating offshore wind, gas with CCS, hydrogen turbines and new coal are not offered (since 2026-11-20). Set in `extendable_carriers` in `analysis.py`.
-- **Costs:** NREL's Annual Technology Baseline (2050). The ATB scenario is a setting in `analysis.py`, currently **Advanced** (aggressive technology improvement); runs before 2026-11-19 used Moderate.
+- **New-build options:** onshore wind, solar PV, CCGT, OCGT, nuclear, SMR, EGS and batteries (2–10 hours). Floating offshore wind, gas with CCS, hydrogen turbines and new coal are not offered. Set in `extendable_carriers` in `analysis.py`.
+- **Costs:** NREL's Annual Technology Baseline (2050). The ATB scenario is a setting in `analysis.py`, currently **Advanced** (aggressive technology improvement).
 
 ## Our changes to PyPSA-USA
 
@@ -39,7 +53,7 @@ Every run's `run_settings.yaml` records both: `scenario:` and `data_fixes:`. The
 
 ### Scenario assumptions (`SCENARIO` in `analysis.py`)
 
-- **Transmission capital cost** (`tx_capex_multiplier`, currently 1.0, ReEDS as is; runs 2026-11-13 to 2026-11-20 used 1.5). New lines cost each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) times this multiplier.
+- **Transmission capital cost** (`tx_capex_multiplier`, currently 1.0, ReEDS as is). New lines cost each corridor's ReEDS 500 kV cost (overnight, routed, 2023 USD, excluding substations) times this multiplier.
   - **At 1.0 (ReEDS as is):** $1,444–2,423/MW-km, median $2,212.
   - **At 1.5:** $2,170–3,630/MW-km, median about $3,320.
 - **Transmission fixed O&M** (`tx_fom`, currently 1.5%/yr). It applies to all lines, existing and new. That's the value [ReEDS](https://reeds-model.github.io/ReEDS/model_documentation.html) uses for all transmission, and the Danish Energy Agency value in [PyPSA technology-data](https://github.com/PyPSA/technology-data/blob/master/inputs/manual_input.csv). PyPSA-USA itself has none.
@@ -80,6 +94,7 @@ From the repo folder:
 ```bash
 git clone https://github.com/PyPSA/pypsa-usa.git pypsa-usa
 cd pypsa-usa
+git checkout 3d67e20                       # the PyPSA-USA version every published run used
 uv venv --python 3.11 --prompt pypsa-usa
 uv sync                                    # PyPSA-USA's packages
 uv pip install ipykernel nbconvert         # lets Jupyter / VS Code run the notebook
@@ -88,7 +103,19 @@ uv run python -m ipykernel install --user --name pypsa-usa --display-name "pypsa
 
 Run `uv pip install ipykernel nbconvert` again after any later `uv sync`, because `uv sync` removes packages PyPSA-USA doesn't list.
 
+The first network build downloads PyPSA-USA's input data (several GB). PyPSA-USA's `cluster_resources` step needs the `ipopt` executable on `PATH`; `scripts/ipopt_env.sh` installs it with micromamba (expected at `pypsa-usa/.micromamba/bin/micromamba`). Full mode needs a [Gurobi](https://www.gurobi.com) license.
+
 ## Using This Repo
+
+`analysis.py` produces the published results. `analysis.ipynb` is an interactive light-mode version of the same analysis, for exploring on a laptop. It has its own settings cells, which are older than `analysis.py`'s: ATB Moderate, a wider technology list, a 1% main slack, and no `SCENARIO` block.
+
+```bash
+pypsa-usa/.venv/bin/python analysis.py --mode light --network 8zone   # a few minutes on a laptop, HiGHS
+```
+
+`python analysis.py --help` lists every option (mode, network, main slack, run name, Slurm-array stages).
+
+To use the notebook:
 
 1. **Open `analysis.ipynb`** with the `pypsa-usa (3.11)` kernel.
 2. **Edit the PyPSA-USA settings cell** if you want different settings (region, zones, demand, costs, tax credits, ...). The notebook builds PyPSA-USA's network for you. It takes seconds if nothing changed, and a rebuild if something did.
@@ -107,12 +134,14 @@ cd pypsa-usa/workflow
 
 ### Full mode on Sherlock
 
-`analysis.py` is the script version of the notebook (same settings and sections). Full mode solves with Gurobi through Sherlock's site license (`ml math gurobi/11.0.2`), because HiGHS takes over 2.5 hours per full-mode solve. Gurobi takes about 4 minutes.
+Full mode solves with Gurobi, because HiGHS takes over 2.5 hours per full-mode solve. Gurobi takes about 4 minutes. A full run is about 140 solves, so `scripts/run_full.sh` splits them over Slurm job arrays. Submit everything from the repo root:
 
 ```bash
-sbatch scripts/setup_and_build.sbatch   # uv env (needs gcc/12), ipopt (scripts/ipopt_env.sh), full-mode network
-RUN_NAME=my-run bash scripts/run_full.sh   # Slurm arrays: single-target MGA -> directions -> figures (about 2 h)
+sbatch scripts/setup_and_build.sbatch                    # uv env (needs gcc/12), ipopt (scripts/ipopt_env.sh), full-mode network
+RUN_NAME=my-run NETWORK=8zone bash scripts/run_full.sh   # Slurm arrays: single-target MGA -> directions -> figures (about 2 h)
 ```
+
+The job scripts are written for Stanford's Sherlock cluster. On another cluster, change the `--partition` names (`serc`, `ramr`), the module lines (`ml gcc/12.4.0`, `ml math gurobi/11.0.2`, which gets Gurobi from Sherlock's site license), and `MAXPAR` in `run_full.sh` (concurrent Gurobi tokens).
 
 ### Where results go
 
@@ -129,21 +158,27 @@ results/<mode>/
 
 The run name is `--run-name` (`RUN_NAME=` for `run_full.sh`); it defaults to the date and time. `analysis.py` refuses to reuse a run folder unless you pass `--overwrite`. A solve's cache key covers the network file, `corrections.VERSION`, the `SCENARIO` values, the summary format (`model.SUMMARY_VERSION`), the solver and its options, and the MGA target and slack. So a new run reuses only solves that would come out identical, and redraws in about a minute if nothing changed.
 
-PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in `pypsa-usa/workflow/` link to `$SCRATCH/ercot-system-planning/pypsa-usa-workflow/`. Everything there can be downloaded or rebuilt again.
+On Sherlock, PyPSA-USA's `data/`, `resources/`, `results/`, `cutouts/` and `logs/` folders in `pypsa-usa/workflow/` were symlinks into `$SCRATCH`, to stay within the home quota. That's optional: everything there can be downloaded or rebuilt again.
 
 ## What's in Here
 
 | File | What it is |
 |---|---|
 | `analysis.ipynb` | The main analysis: maps, technology ranges, transmission, emissions |
-| `analysis.py` | Script version of the notebook, with Slurm-array stages for full mode (`scripts/run_full.sh`) |
+| `analysis.py` | The full analysis as a script (produces the published results), with Slurm-array stages for full mode (`scripts/run_full.sh`) |
 | `pypsa_usa.py` | Loads PyPSA-USA's network and applies its constraints |
 | `corrections.py` | Our changes to PyPSA-USA's network: data fixes, and the code for the scenario assumptions set in `analysis.py` |
 | `model.py` | Least-cost and MGA solves, result summaries, saved-run cache |
 | `plots.py` | Colors, the Texas map, and chart helpers |
 | `config/config.ercot.yaml` | The PyPSA-USA settings not in the notebook: run name, `simpl`, solver |
-| `config/notebook_settings.yaml` | Written by the notebook from its PyPSA-USA settings cell (don't edit by hand) |
+| `config/notebook_settings.yaml` | Written by `analysis.py` or the notebook from their PyPSA-USA settings (don't edit by hand) |
 | `pypsa-usa/` | The PyPSA-USA clone, with its data and its uv environment (not committed) |
 | `data/` | Map outlines of Texas and the 8 zones |
+| `scripts/run_full.sh`, `scripts/*.sbatch` | Slurm job scripts: setup and network build, full-mode stages, light run, network rebuilds, diagnostics |
+| `scripts/compare_resolution.py`, `scripts/diagnose_least_cost.py` | The side analyses in `results/diagnostics/` |
 | `scripts/export_pypsa_usa.py` | Regenerates the map outlines from PyPSA-USA |
-| `results/` | Runs (`results/<mode>/runs/`, committed) and the solve cache (`results/<mode>/cache/`, safe to delete) |
+| `results/` | Runs (`results/<mode>/runs/`, committed), diagnostics, and the solve cache (`results/<mode>/cache/`, safe to delete) |
+
+## License
+
+[MIT](LICENSE). PyPSA-USA, which this repo builds on and doesn't redistribute, is also MIT-licensed.

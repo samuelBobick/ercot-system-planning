@@ -12,5 +12,5 @@ scenario:
 
 solving:
   solver:
-    name: highs            # PyPSA-USA default is gurobi; our Gurobi license expired
+    name: highs            # PyPSA-USA default: gurobi. analysis.py sets the solver for its own solves (SOLVER)
     options: highs-default

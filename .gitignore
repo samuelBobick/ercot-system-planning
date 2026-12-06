@@ -12,3 +12,4 @@ results/archive/
 
 # Slurm job logs
 logs/
+.claude/
