@@ -23,7 +23,7 @@ import os; os.environ["TQDM_DISABLE"] = "1"
 import logging, warnings
 from pathlib import Path
 
-import matplotlib; matplotlib.use("Agg")
+import matplotlib
 import matplotlib.pyplot as plt
 import pandas as pd
 import subprocess
@@ -57,7 +57,7 @@ SOLVER["hourly"] = SOLVER["full"]        # hourly: same Gurobi settings, ~3x the
 MAIN_SLACK = 0.05                        # slack for main result (research question: 5%); --main-slack overrides
 SLACKS     = [0.0001, 0.001, 0.0025, 0.005, 0.01, 0.03, 0.05]   # sweep of slacks (section 3)
 
-# Scenario assumptions applied by corrections.py on top of PyPSA-USA (see its docstring and the README).
+# Scenario assumptions applied by corrections.py on top of PyPSA-USA (see its docstring).
 # They're recorded in each run's run_settings.yaml and are part of the solve-cache key.
 SCENARIO = {
     "tx_capex_multiplier": 1.0,          # new-transmission capital cost = ReEDS corridor cost x this (1.0 = ReEDS as is)
@@ -101,7 +101,7 @@ PYPSA_USA_BASE_SETTINGS = {
         "retirement": "economic",            # economic | technical (default: economic)
         "honor_planned_retirements": True,   # retire units at their EIA planned dates: True | False (default: True)
         "extendable_carriers": {             # technologies the model is allowed to build
-            # not offered (2026-11-20): offwind_floating, CCGT-95CCS (gas with CCS), coal (no new coal), hydrogen_ct
+            # not offered: offwind_floating, CCGT-95CCS (gas with CCS), coal (no new coal), hydrogen_ct
             "Generator": ["solar", "onwind", "OCGT", "CCGT", "nuclear",
                           "SMR",             # small modular reactor (ATB "Nuclear - Small"), buildable in every zone
                           "EGS"],            # EGS = enhanced geothermal system
@@ -131,12 +131,12 @@ PYPSA_USA_BASE_SETTINGS = {
 # Model networks (--network). Each is its own PyPSA-USA run folder (resources/<run>/).
 NETWORKS = {
     # PyPSA-USA's TAMU synthetic grid (physical AC lines), k-means clustered to 24 nodes inside the ReEDS zones
-    # (2026-11-20); lines rebuilt and calibrated by corrections.rebuild_tamu_lines
+    # lines rebuilt and calibrated by corrections.rebuild_tamu_lines
     "24node": {"run": {"name": "ercot_tamu24"}, "model_topology": {"transmission_network": "tamu"}, "clusters": [24]},
     # the 8 ReEDS zones with ReEDS transfer limits (config.ercot.yaml: run "ercot", transmission_network reeds)
     "8zone": {"clusters": [8]},
 }
-NETWORK = "24node"                       # default network
+NETWORK = "8zone"                        # default network (the published run)
 
 
 def network_settings(name):
@@ -368,6 +368,7 @@ def analysis(study, usa, mode, run_name, overwrite=False):
 
 def main():
     global MAIN_SLACK, NETWORK, PYPSA_USA_SETTINGS
+    matplotlib.use("Agg")                # files only (set here, so the notebook can import this module)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--mode", choices=list(TIME_OPTS), default="light")
     p.add_argument("--build-only", action="store_true", help="build PyPSA-USA's network and stop")

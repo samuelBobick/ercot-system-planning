@@ -1,6 +1,6 @@
 """Export the map outlines used by analysis.ipynb from a PyPSA-USA run into data/.
 
-Everything else the notebook needs is read directly from PyPSA-USA's built network.
+Everything else the analysis needs is read directly from PyPSA-USA's built network.
 Run with the PyPSA-USA environment:
 
     pypsa-usa/.venv/bin/python scripts/export_pypsa_usa.py

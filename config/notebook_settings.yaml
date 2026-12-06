@@ -1,16 +1,12 @@
-# Written by analysis.ipynb (PyPSA-USA settings cell). Edit the notebook, not this file.
+# Written by build_network() from analysis.py's PyPSA-USA settings. Edit analysis.py, not this file.
 # Layered on top of PyPSA-USA's default config and config.ercot.yaml.
-run:
-  name: ercot_tamu24
-model_topology:
-  transmission_network: tamu
 scenario:
   interconnect:
   - texas
   planning_horizons:
   - 2050
   clusters:
-  - 24
+  - 8
 electricity:
   demand:
     profile: efs

@@ -2,7 +2,7 @@
 #
 # PyPSA-USA loads its own defaults first (pypsa-usa/workflow/repo_data/config/config.default.yaml),
 # so this file lists only what we change. The headline settings (region, zones, demand, costs, ...)
-# are edited in analysis.ipynb, which writes them to notebook_settings.yaml on top of this file.
+# are set in analysis.py, which writes them to notebook_settings.yaml on top of this file.
 
 run:
   name: ercot              # outputs go to pypsa-usa/workflow/resources/ercot/

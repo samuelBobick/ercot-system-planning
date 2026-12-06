@@ -1,8 +1,4 @@
 """Connection to PyPSA-USA: build its network, load it, and apply its own constraints.
-
-Nothing in this file is a modeling choice. The network, its data and its constraints
-all come from PyPSA-USA; this file only runs PyPSA-USA's workflow and calls its code.
-Our own corrections to the network live in corrections.py and are applied on load.
 """
 import copy
 import corrections
@@ -18,9 +14,9 @@ import pypsa
 import yaml
 
 REPO = Path(__file__).resolve().parent
-STUDY_CONFIG = REPO / "config/config.ercot.yaml"           # hand-written: the few settings not in the notebook
-NOTEBOOK_CONFIG = REPO / "config/notebook_settings.yaml"   # written by build_network() from the notebook
-HEADER = ("# Written by analysis.ipynb (PyPSA-USA settings cell). Edit the notebook, not this file.\n"
+STUDY_CONFIG = REPO / "config/config.ercot.yaml"           # hand-written: the few settings not in analysis.py
+NOTEBOOK_CONFIG = REPO / "config/notebook_settings.yaml"   # written by build_network() from analysis.py
+HEADER = ("# Written by build_network() from analysis.py's PyPSA-USA settings. Edit analysis.py, not this file.\n"
           "# Layered on top of PyPSA-USA's default config and config.ercot.yaml.\n")
 
 
@@ -35,8 +31,8 @@ def build_network(workflow, settings, ll, opts, cores=4, build=True):
     """
     workflow = Path(workflow).resolve()
     study = yaml.safe_load(STUDY_CONFIG.read_text())
-    name = settings.get("run", {}).get("name", study["run"]["name"])   # notebook settings may set their own run
-    sc = {**study.get("scenario", {}), **settings.get("scenario", {})}   # notebook wins, as in Snakemake
+    name = settings.get("run", {}).get("name", study["run"]["name"])   # analysis.py settings may set their own run
+    sc = {**study.get("scenario", {}), **settings.get("scenario", {})}   # analysis.py wins, as in Snakemake
     target = (Path("resources") / name / "networks" / sc["interconnect"][0]
               / f"elec_s{sc['simpl'][0]}_c{sc['clusters'][0]}_ec_l{ll}_{opts}.nc")
     if not build:
