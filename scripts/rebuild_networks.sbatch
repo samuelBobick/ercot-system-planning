@@ -7,7 +7,7 @@
 #SBATCH --mem=96G
 #SBATCH --output=logs/%x-%j.out
 set -euo pipefail
-cd /home/groups/ramr/sbobick/ercot-system-planning
+cd "$SLURM_SUBMIT_DIR"    # submit from the repo root: sbatch scripts/rebuild_networks.sbatch
 source scripts/ipopt_env.sh
 PY=pypsa-usa/.venv/bin/python
 date; $PY analysis.py --mode full --build-only --cores $SLURM_CPUS_PER_TASK

@@ -6,6 +6,6 @@
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=16G
 #SBATCH --output=logs/%x-%j.out
-cd /home/groups/ramr/sbobick/ercot-system-planning
+cd "$SLURM_SUBMIT_DIR"    # submit from the repo root: sbatch scripts/light_run.sbatch
 source scripts/ipopt_env.sh       # in case PyPSA-USA rebuilds the light network
 pypsa-usa/.venv/bin/python analysis.py --mode light --run-name "$1"

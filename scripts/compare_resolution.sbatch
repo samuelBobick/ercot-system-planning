@@ -7,7 +7,7 @@
 #SBATCH --mem=160G
 #SBATCH --output=logs/%x-%j.out
 set -euo pipefail
-cd /home/groups/ramr/sbobick/ercot-system-planning
+cd "$SLURM_SUBMIT_DIR"    # submit from the repo root: sbatch scripts/compare_resolution.sbatch
 source scripts/ipopt_env.sh
 ml math gurobi/11.0.2
 PY=pypsa-usa/.venv/bin/python

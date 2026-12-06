@@ -7,7 +7,7 @@
 #SBATCH --mem=96G
 #SBATCH --output=logs/%x-%j.out
 set -euo pipefail
-cd /home/groups/ramr/sbobick/ercot-system-planning
+cd "$SLURM_SUBMIT_DIR"    # submit from the repo root: sbatch scripts/setup_and_build.sbatch
 export UV_LINK_MODE=copy UV_CACHE_DIR=$SCRATCH/.cache/uv XDG_CACHE_HOME=$SCRATCH/.cache PIP_CACHE_DIR=$SCRATCH/.cache/pip
 ml purge; ml gcc/12.4.0; export CC=gcc CXX=g++   # some PyPSA-USA deps build from source and need C99+
 

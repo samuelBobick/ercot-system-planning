@@ -202,12 +202,18 @@ def git_version(path="."):
         return "unknown"
 
 
+def network_relpath(path):
+    """The network file as pypsa-usa/workflow/resources/..., also where resources/ links elsewhere (e.g. $SCRATCH)."""
+    parts = Path(path).parts
+    return str(PYPSA_USA / Path(*parts[len(parts) - 1 - parts[::-1].index("resources"):]))
+
+
 def run_settings(mode, usa, run_name):
     """Everything that defines a run, saved next to its results."""
     return {"run": run_name, "date": datetime.now().isoformat(timespec="seconds"), "mode": mode,
             "time_resolution": TIME_OPTS[mode], "transmission": TRANSMISSION, "solver": SOLVER[mode],
             "main_slack": MAIN_SLACK, "slacks": SLACKS, "focuses": FOCUSES, "n_directions": N_DIRECTIONS,
-            "network": os.path.relpath(usa.path), "scenario": {**corrections.NO_SCENARIO, **(SCENARIO or {})},
+            "network": network_relpath(usa.path), "scenario": {**corrections.NO_SCENARIO, **(SCENARIO or {})},
             "data_fixes": corrections.data_fix_settings(), "corrections": corrections.VERSION,
             "summary": model.SUMMARY_VERSION, "repo_version": git_version(), "pypsa_usa_version": git_version(PYPSA_USA),
             "network_choice": NETWORK, "pypsa_usa_settings": PYPSA_USA_SETTINGS}

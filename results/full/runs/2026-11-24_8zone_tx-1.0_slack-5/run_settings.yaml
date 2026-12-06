@@ -31,7 +31,7 @@ focuses:
 - battery
 - EGS
 n_directions: 60
-network: ../../../../../scratch/users/sbobick/ercot-system-planning/pypsa-usa-workflow/resources/ercot/networks/texas/elec_s75_c8_ec_lvopt_REM-3h.nc
+network: pypsa-usa/workflow/resources/ercot/networks/texas/elec_s75_c8_ec_lvopt_REM-3h.nc
 scenario:
   tx_capex_multiplier: 1.0
   tx_fom: 0.015
