@@ -1,4 +1,4 @@
-# ERCOT System Planning
+# ENERGY 176/276 Final Project: ERCOT System Planning
 
 This repo models ERCOT's 2050 power system with [PyPSA-USA](https://pypsa-usa.readthedocs.io). It finds the least-cost system, then uses [modelling to generate alternatives (MGA)](https://docs.pypsa.org/latest/examples/mga/) to map every system that costs at most 5% more.
 
