@@ -16,7 +16,7 @@ uv pip install ipykernel nbconvert   # for the notebook; repeat after any uv syn
 uv run python -m ipykernel install --user --name pypsa-usa --display-name "pypsa-usa (3.11)"
 ```
 
-The first run downloads PyPSA-USA's input data (several GB) and builds the network. That needs the `ipopt` executable on `PATH` (`scripts/ipopt_env.sh` installs it with micromamba). Full mode needs a [Gurobi](https://www.gurobi.com) license.
+The first run downloads PyPSA-USA's input data (several GB) and builds the network. That needs the `ipopt` executable on `PATH` (`scripts/ipopt_env.sh` installs it with micromamba). Hourly and full modes need a [Gurobi](https://www.gurobi.com) license.
 
 ## Running
 
@@ -26,14 +26,14 @@ On a laptop (light mode: 30 time steps, HiGHS, a few minutes):
 pypsa-usa/.venv/bin/python analysis.py --mode light
 ```
 
-The published run (full mode: 3-hour steps, Gurobi, about 140 solves) on Sherlock, from the repo root:
+The published run (hourly mode: all 8,760 hours, Gurobi, about 140 solves) on Sherlock, from the repo root:
 
 ```bash
 sbatch scripts/setup_and_build.sbatch    # environment and network
-RUN_NAME=my-run bash scripts/run_full.sh # Slurm arrays, about 2 hours
+RUN_NAME=my-run bash scripts/run_full.sh # Slurm arrays, roughly 10-12 hours
 ```
 
-On another cluster, change the partitions and module lines in `scripts/`. `python analysis.py --help` lists every option (`--network 24node` uses a 24-node version of the grid).
+`MODE=full` in front of either command uses 3-hour steps instead (about 10x faster). On another cluster, change the partitions and module lines in `scripts/`. `python analysis.py --help` lists every option (`--network 24node` uses a 24-node version of the grid).
 
 ## Output Files
 

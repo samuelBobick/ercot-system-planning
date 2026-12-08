@@ -1,10 +1,10 @@
 """ERCOT system planning analysis (script version of analysis.ipynb).
 
     python analysis.py --mode light                       # everything, in one process
-    python analysis.py --mode full --build-only           # build PyPSA-USA's network only
-    python analysis.py --mode full --stage single --task 3 --ntasks 20     # one worker's share of solves
-    python analysis.py --mode full --stage directions --task 3 --ntasks 20
-    python analysis.py --mode full --run-name ptc-on      # solve whatever isn't cached, save figures and tables
+    python analysis.py --mode hourly --build-only         # build PyPSA-USA's network only
+    python analysis.py --mode hourly --stage single --task 3 --ntasks 20   # one worker's share of solves
+    python analysis.py --mode hourly --stage directions --task 3 --ntasks 20
+    python analysis.py --mode hourly --run-name ptc-on    # solve whatever isn't cached, save figures and tables
 
 Every solve is cached in results/<mode>/cache/ (see model.Study), so workers can split the solves across a
 Slurm array and a final run without --stage only redraws. Each final run writes its own folder,
@@ -15,8 +15,9 @@ never overwritten unless you pass --overwrite. results/<mode>/runs/index.md list
 Run modes:
 - "light" uses PyPSA-USA's time segmentation (30 segments), which merges hours with similar demand
   and weather into one step. Runs in a few minutes on a laptop.
-- "full" uses PyPSA-USA's default time resolution (3-hour steps) and is meant for Sherlock.
-- "hourly" uses PyPSA-USA's native hourly resolution (8,760 steps), ~3x the size of "full".
+- "full" uses PyPSA-USA's default time resolution (3-hour steps), on Sherlock.
+- "hourly" uses PyPSA-USA's native hourly resolution (8,760 steps), ~3x the size of "full", on Sherlock.
+  The published run uses hourly.
 """
 import argparse
 import os; os.environ["TQDM_DISABLE"] = "1"

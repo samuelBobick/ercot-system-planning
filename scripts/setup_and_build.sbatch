@@ -1,5 +1,5 @@
 #!/bin/bash
-# Set up PyPSA-USA's uv environment, build the full-mode network, and time one least-cost + one MGA solve.
+# Set up PyPSA-USA's uv environment, build the hourly network (MODE=full: 3-hour), and time one least-cost + one MGA solve.
 #SBATCH --job-name=ercot-build
 #SBATCH --partition=ramr,serc
 #SBATCH --time=10:00:00
@@ -20,6 +20,6 @@ PY=pypsa-usa/.venv/bin/python
 $PY -c "import pypsa, linopy, highspy, sys; print(sys.version); print('pypsa', pypsa.__version__, 'linopy', linopy.__version__, 'highspy', highspy.__version__ if hasattr(highspy,'__version__') else '?')"
 (cd pypsa-usa && git log -1 --format='pypsa-usa %h %ad')
 
-date; time $PY analysis.py --mode full --build-only --cores $SLURM_CPUS_PER_TASK
-date; time $PY analysis.py --mode full --stage single --task 0 --ntasks 1000
+date; time $PY analysis.py --mode ${MODE:-hourly} --build-only --cores $SLURM_CPUS_PER_TASK
+date; time $PY analysis.py --mode ${MODE:-hourly} --stage single --task 0 --ntasks 1000
 date
